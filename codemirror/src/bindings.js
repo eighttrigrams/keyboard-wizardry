@@ -21,9 +21,12 @@
 //               there, the end of the line above and the start of the one below —
 //               and the option four are the plain word and line motions that
 //               markdown mode already falls back to everywhere outside a fence.
-//   'shell'     a shell script — .sh, .conf, a dot-rc file, an ignore file.
-//               Exactly 'text' today, and named all the same; see shellBindings
-//               for why that is not ceremony.
+//   'source'    a source-code file that is not Lisp — .sh, .py, a Makefile, a
+//               dot-rc file, an ignore file, .yaml, .toml, .js. Exactly 'text'
+//               today, and named all the same; see sourceBindings for why that
+//               is not ceremony. 'shell' is this mode's first, narrower name —
+//               from when the only source files the scheme had met were shell
+//               scripts — and still resolves to it.
 //   'clojure'   a Clojure source file — .clj, .cljs, .cljc, .edn. The same 47
 //               chords again; the same eight that markdown overrides are
 //               overridden, and to the same things, because a .clj is what a
@@ -50,7 +53,7 @@
 //                          Clojure, where the option four move by form, and
 //                          shell-like, where the ctrl pair goes back to being the
 //                          ends of the line.
-//       shellBindings      ...+ nothing, yet.
+//       sourceBindings     ...+ nothing, yet.
 //       clojureBindings    ...+ the same eight markdown overrides, with the
 //                          fence question already answered. Markdown asks *am I
 //                          in a ```clojure block* and *am I in a shell-like
@@ -81,9 +84,18 @@ import {copySelection, pasteAtSelection, cutSelection,
 
 export const MARKDOWN = 'markdown';
 export const TEXT = 'text';
-export const SHELL = 'shell';
+export const SOURCE = 'source';
 export const CLOJURE = 'clojure';
 export const INPUT = 'input';
+
+// The name source mode went by when shell scripts were the only source files
+// here — kept, and kept working, exactly as DOCUMENT is kept below: it is
+// exported, so a consumer may be spelling it out (the coordinator panels say
+// 'shell' today). It resolves to the source layout, which is what it always
+// was: the spec's source category *contains* the shell script, so the mode
+// widened rather than changed, and a caller that said 'shell' gets whatever
+// source mode grows the day it grows it.
+export const SHELL = 'shell';
 
 // The name markdown mode went by when it was the only document mode there was,
 // kept and kept working. It is exported, so a consumer may be spelling it out —
@@ -373,21 +385,26 @@ export function textBindings(commands) {
   return multiLineBindings(commands);
 }
 
-// A shell script, and today that is a text file — the spec says so, and it is
-// true: `sh` has no block a motion could move between and no fenced language
-// inside it.
+// A source-code file that is not Lisp — a shell script, a .py, a Makefile, a
+// .yaml, a .js — and today that is a text file: none of them has a block a
+// motion could move between or a fenced language inside it.
 //
-// **Named anyway, rather than pointing .sh at 'text'.** Two reasons, and the
+// **Named anyway, rather than pointing .py at 'text'.** Two reasons, and the
 // second is the one that matters. It is honest: an editor asked what mode it is
 // in should answer with what it is editing. And it is where the difference goes
-// when there is one — structural motion over a `case`/`esac` or an `if`/`fi`,
-// a word motion that does not stop inside `$FOO`, comment-aware anything. On
-// that day this function grows a body and every consumer that already says
-// 'shell' gets it; the alternative is finding every caller that said 'text' and
-// deciding, one at a time, which of them meant a shell script.
-export function shellBindings(commands) {
+// when there is one — the spec's *Source file editing* section already says
+// what: an indentation-aware ctrl+j (to the indent, then the line start, then
+// the line above), token motion that knows what a token is in code, a
+// camelCase-aware pair one modifier up. On the day those land, this function
+// grows a body and every consumer that already says 'source' — or 'shell', its
+// old name — gets it; the alternative is finding every caller that said 'text'
+// and deciding, one at a time, which of them meant a source file.
+export function sourceBindings(commands) {
   return multiLineBindings(commands);
 }
+
+// The old name, as the same function and not as a copy — see SHELL above.
+export const shellBindings = sourceBindings;
 
 // A Clojure source file — .clj, .cljs, .cljc, .edn.
 //
@@ -479,12 +496,14 @@ export function inputBindings(commands) {
   return table;
 }
 
-// Every mode, and the table each one builds. 'document' is in here as the old
-// name of 'markdown' and resolves to the same function.
+// Every mode, and the table each one builds. The two old names are in here too —
+// 'document' for 'markdown', 'shell' for 'source' — resolving to the same
+// functions their current names do.
 const LAYOUTS = {
   [MARKDOWN]: markdownBindings,
   [TEXT]: textBindings,
-  [SHELL]: shellBindings,
+  [SOURCE]: sourceBindings,
+  [SHELL]: sourceBindings,
   [CLOJURE]: clojureBindings,
   [INPUT]: inputBindings,
   [DOCUMENT]: markdownBindings
@@ -496,7 +515,7 @@ const LAYOUTS = {
 //
 //   bindings(commands)                       the markdown layout
 //   bindings(commands, {mode: 'text'})       a text file
-//   bindings(commands, {mode: 'shell'})      a shell script
+//   bindings(commands, {mode: 'source'})     a source file — .sh, .py, a Makefile
 //   bindings(commands, {mode: 'clojure'})    a Clojure source file
 //   bindings(commands, {mode: 'input'})      a one-line field
 //
@@ -513,7 +532,7 @@ export function bindings(commands, options) {
   // put block motions and fence scanning in a search box and look almost right.
   if (!layout) {
     throw new Error(`unknown editor mode ${JSON.stringify(mode)} — expected one of ` +
-                    [MARKDOWN, TEXT, SHELL, CLOJURE, INPUT]
+                    [MARKDOWN, TEXT, SOURCE, CLOJURE, INPUT]
                       .map(m => JSON.stringify(m)).join(', '));
   }
   return layout(commands);

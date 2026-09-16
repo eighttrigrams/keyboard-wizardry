@@ -13,9 +13,9 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert';
-import {bindings, markdownBindings, documentBindings, textBindings, shellBindings,
-        clojureBindings, inputBindings,
-        MARKDOWN, TEXT, SHELL, CLOJURE, INPUT, DOCUMENT} from '../src/bindings.js';
+import {bindings, markdownBindings, documentBindings, textBindings, sourceBindings,
+        shellBindings, clojureBindings, inputBindings,
+        MARKDOWN, TEXT, SOURCE, SHELL, CLOJURE, INPUT, DOCUMENT} from '../src/bindings.js';
 
 const called = [];
 
@@ -36,6 +36,7 @@ function stubCommands() {
 const cmds = stubCommands();
 const markdown = bindings(cmds, {mode: MARKDOWN});
 const text = bindings(cmds, {mode: TEXT});
+const source = bindings(cmds, {mode: SOURCE});
 const shell = bindings(cmds, {mode: SHELL});
 const clojure = bindings(cmds, {mode: CLOJURE});
 const input = bindings(cmds, {mode: INPUT});
@@ -114,6 +115,7 @@ const MARKDOWN_ONLY = [
 test('the mode constants are what the strings say', () => {
   assert.strictEqual(MARKDOWN, 'markdown');
   assert.strictEqual(TEXT, 'text');
+  assert.strictEqual(SOURCE, 'source');
   assert.strictEqual(SHELL, 'shell');
   assert.strictEqual(CLOJURE, 'clojure');
   assert.strictEqual(INPUT, 'input');
@@ -140,7 +142,7 @@ test("'document' still means markdown, and by the same function", () => {
 test('an unknown mode throws, and says what the modes are', () => {
   assert.throws(() => bindings(cmds, {mode: 'markdwon'}), /unknown editor mode/);
   assert.throws(() => bindings(cmds, {mode: 'Text'}), /unknown editor mode/);
-  assert.throws(() => bindings(cmds, {mode: 'sh'}), /"shell"/);
+  assert.throws(() => bindings(cmds, {mode: 'sh'}), /"source"/);
 });
 
 test('a text file has the same chords as a markdown one, all 47 of them', () => {
@@ -189,7 +191,7 @@ test('shift+ctrl selects exactly as far as ctrl moves, in every mode', () => {
   // Not a separate definition: selectTo() is handed the same pure motion motion()
   // is, so the two cannot disagree about where the chord goes.
   const doc = 'alpha\nbeta\n\ngamma';
-  for (const [name, table] of [['text', text], ['shell', shell], ['markdown', markdown],
+  for (const [name, table] of [['text', text], ['source', source], ['markdown', markdown],
                               ['clojure', clojure]]) {
     for (const [move, select] of [['KeyJ ctrl', 'KeyJ ctrl+shift'],
                                   ['KeyL ctrl', 'KeyL ctrl+shift']]) {
@@ -289,11 +291,21 @@ test('everything above the line is inherited, so it is identical in both', () =>
   for (const chord of INHERITED) assertSameCommand(text[chord], markdown[chord], chord);
 });
 
-test('a shell script is a text file, chord for chord and command for command', () => {
-  // The spec says so, and it is true today. When it stops being true, this test
-  // is the one that has to be told.
-  assert.deepStrictEqual(Object.keys(shell).sort(), Object.keys(text).sort());
-  for (const chord of Object.keys(text)) assertSameCommand(shell[chord], text[chord], chord);
+test('a source file is a text file, chord for chord and command for command', () => {
+  // The spec says so, and it is true today — no new behaviour until the *Source
+  // file editing* section lands. When it stops being true, this test is the one
+  // that has to be told.
+  assert.deepStrictEqual(Object.keys(source).sort(), Object.keys(text).sort());
+  for (const chord of Object.keys(text)) assertSameCommand(source[chord], text[chord], chord);
+});
+
+test("'shell' still means source, and by the same function", () => {
+  // The mode's first, narrower name — the spec's source category *contains* the
+  // shell script, so the mode widened rather than changed, and a caller that
+  // says 'shell' today must get whatever source mode grows tomorrow.
+  assert.strictEqual(shellBindings, sourceBindings);
+  assert.deepStrictEqual(Object.keys(shell).sort(), Object.keys(source).sort());
+  for (const chord of Object.keys(source)) assertSameCommand(shell[chord], source[chord], chord);
 });
 
 test('input mode reaches the same ends of the line that a text file does', () => {
@@ -308,7 +320,7 @@ test('input mode reaches the same ends of the line that a text file does', () =>
 test('no mode introduces a chord markdown does not have', () => {
   // The point of modes is one layout on four documents. A chord that exists only
   // in a .sh is a second layout to learn, which is the thing this avoids.
-  for (const [name, table] of [['text', text], ['shell', shell], ['clojure', clojure],
+  for (const [name, table] of [['text', text], ['source', source], ['clojure', clojure],
                               ['input', input]]) {
     const extra = Object.keys(table).filter(c => !(c in markdown));
     assert.deepStrictEqual(extra, [], name);
@@ -318,7 +330,7 @@ test('no mode introduces a chord markdown does not have', () => {
 test('modifiers are spelled in the order chord() produces, in every mode', () => {
   const ORDER = ['alt', 'ctrl', 'meta', 'shift'];
   for (const [name, table] of [['markdown', markdown], ['text', text],
-                               ['shell', shell], ['clojure', clojure], ['input', input]]) {
+                               ['source', source], ['clojure', clojure], ['input', input]]) {
     for (const chord of Object.keys(table)) {
       const [, mods = ''] = chord.split(' ');
       const held = mods ? mods.split('+') : [];
@@ -330,7 +342,7 @@ test('modifiers are spelled in the order chord() produces, in every mode', () =>
 
 test('every chord in every mode is callable', () => {
   for (const [name, table] of [['markdown', markdown], ['text', text],
-                               ['shell', shell], ['clojure', clojure], ['input', input]]) {
+                               ['source', source], ['clojure', clojure], ['input', input]]) {
     for (const [chord, command] of Object.entries(table)) {
       assert.strictEqual(typeof command, 'function', `${name}: ${chord} is not callable`);
     }
@@ -343,7 +355,7 @@ test('the tables share no mutable state', () => {
   // table — and with four modes on one base, editing three.
   const a = textBindings(cmds);
   a['KeyJ meta'] = 'clobbered';
-  for (const build of [markdownBindings, textBindings, shellBindings, clojureBindings,
+  for (const build of [markdownBindings, textBindings, sourceBindings, clojureBindings,
                        inputBindings]) {
     assert.notStrictEqual(build(cmds)['KeyJ meta'], 'clobbered', build.name);
   }

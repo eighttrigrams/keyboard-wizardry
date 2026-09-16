@@ -3,8 +3,11 @@
 //   install(view, commands, opts)   put a layout on a mounted EditorView
 //   uninstall = install(...)        take it back off
 //   bindings(commands, opts)        the layout itself, to read or extend
-//   MARKDOWN / TEXT / SHELL / CLOJURE / INPUT
+//   MARKDOWN / TEXT / SOURCE / CLOJURE / INPUT
 //                                  the modes, spelled rather than typed
+//   modeFor(path)                  which mode a file gets, by its name — the
+//                                  file-types spec as code, or null for a file
+//                                  the scheme has no layout for
 //   chord(event)                   a keydown event as a chord string, e.g. "KeyJ alt"
 //   motion(fn)                     a pure (text, pos) -> pos as a CodeMirror command
 //   selectTo(fn)                   the same, but selecting rather than moving
@@ -23,9 +26,9 @@
 // with `singleLine(cm)`: the layout says what the keys do, singleLine says what
 // the document may be, and a field wants both.
 //
-// `DOCUMENT` is 'markdown' under the name it had when it was the only one, kept
-// working because it is exported and blog re-exports the whole surface on
-// `window.IJKL`.
+// `DOCUMENT` is 'markdown' under the name it had when it was the only one, and
+// `SHELL` is 'source' under its first, narrower name — both kept working because
+// they are exported and blog re-exports the whole surface on `window.IJKL`.
 //
 // The pure functions are exported alongside the bindings on purpose: they are
 // the part worth testing — and they are where structured LISP editing came
@@ -33,10 +36,11 @@
 // 'clojure' mode is those same four with the whole file for bounds.
 
 export {install, bindings,
-        markdownBindings, textBindings, shellBindings, clojureBindings,
-        inputBindings, documentBindings,
+        markdownBindings, textBindings, sourceBindings, shellBindings,
+        clojureBindings, inputBindings, documentBindings,
         chord, motion, selectTo, sexpAware, inShellFence, swallow,
-        MARKDOWN, TEXT, SHELL, CLOJURE, INPUT, DOCUMENT} from './bindings.js';
+        MARKDOWN, TEXT, SOURCE, SHELL, CLOJURE, INPUT, DOCUMENT} from './bindings.js';
+export {modeFor} from './file-types.js';
 export {singleLine, noNewlines, oneLine} from './single-line.js';
 export {fenceAt, clojureFenceAt, shellFenceAt} from './fences.js';
 export {forwardSexp, backwardSexp, forwardDownSexp, forwardUpSexp,

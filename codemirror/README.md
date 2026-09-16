@@ -32,19 +32,21 @@ layouts:
 ```js
 install(view, commands)                     // 'markdown' — the default, 47 chords
 install(view, commands, {mode: 'text'})     // 'text'     — a .txt, the same 47
-install(view, commands, {mode: 'shell'})    // 'shell'    — a .sh, today == text
+install(view, commands, {mode: 'source'})   // 'source'   — a .sh/.py/Makefile, today == text
 install(view, commands, {mode: 'clojure'})  // 'clojure'  — a .clj, the same 47
 install(view, commands, {mode: 'input'})    // 'input'    — one line, 31 chords
 ```
 
 `'markdown'` is what every consumer had before modes existed, unchanged, and
-`'document'` is still accepted as the name it went by then. What any other mode
+`'document'` is still accepted as the name it went by then; `'shell'` likewise
+still means `'source'` — the name that mode went by when shell scripts were the
+only source files it named. What any other mode
 drops or changes, it drops or changes because *the document is not that shape* —
 never because a chord was reconsidered. There is no block in a `.txt`, so there
 is nothing for a block motion to move between; no second line in a field, so
 nothing to open or move or indent one.
 
-| | markdown | text | shell | clojure | input |
+| | markdown | text | source | clojure | input |
 |---|---|---|---|---|---|
 | `option+j` / `option+l` | word, or form inside a Clojure fence | word, plainly | word, plainly | form, always | word, plainly |
 | `option+i` / `option+k` | line, or in and out of a form | line | line | in and out of a form | swallowed |
@@ -65,7 +67,7 @@ a line goes to the *end* of the one above — leftwards, which is where it was
 already heading — and `ctrl+l` from the end of a line to the start of the one
 below. CodeMirror's own `cursorLineStart` stops dead there, which makes the
 second press a no-op at exactly the place it is most natural to press: your hand
-is on the key because you just used it. So text and shell mode bind the
+is on the key because you just used it. So text and source mode bind the
 library's own motions instead (`lineStartOrPrevEnd`, `lineEndOrNextStart`), and
 their shifted pair is the same motion handed to `selectTo` — one definition, so
 `shift+ctrl+j` cannot select somewhere `ctrl+j` never goes.
@@ -92,13 +94,13 @@ in the prose above it.
 **The modes are written as differences, not as five tables.** `sharedBindings` is
 everything true of any document at all; `multiLineBindings` adds what a second
 line makes possible and *is* text mode entire; markdown is that plus eight
-overrides, and shell is that plus nothing:
+overrides, and source is that plus nothing:
 
 ```
 sharedBindings          char motions, deleting, clipboard, undo
   multiLineBindings     up and down, line ops, paging, scrolling  ← text
     markdownBindings    + blocks and fences
-    shellBindings       + nothing, yet
+    sourceBindings      + nothing, yet
     clojureBindings     + the same eight, the fence question answered
   inputBindings         one line, eight chords swallowed
 ```
@@ -108,17 +110,46 @@ function. It also means markdown's fence-aware four fall back, outside a fence,
 to exactly the commands text mode binds — the two are not two behaviours that
 resemble each other, in prose they are one.
 
-### Why `'shell'` exists when it is `'text'`
+### Why `'source'` exists when it is `'text'`
 
-A shell script — `.sh` and its family, `.conf` and `.conf.template`, a dot-rc
-file, `.gitignore` — has no block a motion could move between and no fenced
-language inside it, so today the two tables are identical and a test asserts it. It is
-named all the same, for the reason that matters: it is where the difference goes
-when there is one — structural motion over an `if`/`fi`, a word motion that does
-not stop inside `$FOO`. On that day `shellBindings` grows a body and every
-consumer that already says `'shell'` gets it. The alternative is finding every
-caller that said `'text'` and deciding, one at a time, which of them meant a
-shell script.
+A source file that is not Lisp — `.sh` and its family, a `.py`, a `Makefile`, a
+dot-rc file, an ignore file, `.yaml`, `.toml`, `.js` — has no block a motion
+could move between and no fenced language inside it, so today the two tables are
+identical and a test asserts it. It is named all the same, for the reason that
+matters: it is where the difference goes when there is one — and the spec's
+*Source file editing* section already says what: an indentation-aware `ctrl+j`
+(to the indent, then the line start, then the line above), token motion that
+knows what a token is in code, a camelCase-aware pair one modifier up. On that
+day `sourceBindings` grows a body and every consumer that already says
+`'source'` gets it. The alternative is finding every caller that said `'text'`
+and deciding, one at a time, which of them meant a source file.
+
+`'shell'` is this mode's first, narrower name — the spec's source category
+*contains* the shell script, so the mode widened rather than changed — and it
+still resolves to the same table by the same function, so a caller saying
+`'shell'` today gets whatever source mode grows tomorrow.
+
+### Which mode is a file? — `modeFor(path)`
+
+The mapping from a path to the mode whose layout it gets — `specs/file-types.md`
+as code, written down once here instead of once per app (the coordinator's
+`kinds.cljc` was the fullest of the per-app copies, and two lists drift):
+
+```js
+modeFor('notes.md')          // 'markdown'
+modeFor('src/core.clj')      // 'clojure'
+modeFor('deploy.sh')         // 'source'   — also .py, Makefile, .zshrc, .gitignore, .env, ...
+modeFor('docs/photo.png')    // null       — no layout; do not mount this scheme
+```
+
+By name, never by content — the decision is made before anything is read, so a
+script called `run` with a `#!/bin/sh` first line is not source as far as this
+is concerned. `null` rather than a default for everything else, because which
+mode to fall back to is the app's decision: a notes box wants markdown, a file
+pane wants to not open the file at all. A `*.template` suffix comes off first
+and the rest is treated as what remains, which is the spec's own rule. And
+`'input'` is never an answer: a one-line field is a shape of widget, not a kind
+of file.
 
 ### `'clojure'`: the file is the fence
 
@@ -229,12 +260,14 @@ that *edits* structure (slurp, barf, drag, kill) is here yet.
 ## What it gives you
 
 ```js
-import {install, bindings, singleLine, oneLine,
+import {install, bindings, modeFor, singleLine, oneLine,
         fromTextarea, fromTextareas} from '@eighttrigrams/kw-codemirror';
 
 install(view, commands);            // the layout, onto a view you already made
 install(view, commands, {mode});    // ...in 'markdown' (default), 'text',
-                                    //    'shell', 'clojure' or 'input'
+                                    //    'source', 'clojure' or 'input'
+modeFor(path);                      // which mode a file gets, by its name —
+                                    //    or null: no layout for this file
 bindings(commands, {mode});         // the table itself, to read or extend
 singleLine(cm);                     // extensions: a doc that stays one line
 oneLine(text);                      // that flattening, for a doc before it exists
