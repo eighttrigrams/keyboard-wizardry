@@ -74,11 +74,14 @@ function runChord(table, chord, doc, pos) {
 //
 // So: identity where identity exists, and where it does not, behaviour — run
 // both on the same fixtures and compare everything that came out. The fixtures
-// are a line of prose and a ```clojure block, which is the one document that can
-// tell markdown mode's four apart from text mode's.
+// are a line of prose, a ```clojure block — the one document that can tell
+// markdown mode's four apart from text mode's — and an indented line of code,
+// the one that can tell source mode's ctrl+j apart from text mode's.
 const FENCED = '```clojure\n(a b)\n```\n';
+const INDENTED = 'if x:\n  doit\ndone';
 const FIXTURES = [['just some prose here', 5],
-                  [FENCED, FENCED.indexOf('a') + 1]];
+                  [FENCED, FENCED.indexOf('a') + 1],
+                  [INDENTED, INDENTED.indexOf('doit') + 2]];
 
 function outcome(command, doc, pos) {
   called.length = 0;
@@ -291,12 +294,44 @@ test('everything above the line is inherited, so it is identical in both', () =>
   for (const chord of INHERITED) assertSameCommand(text[chord], markdown[chord], chord);
 });
 
-test('a source file is a text file, chord for chord and command for command', () => {
-  // The spec says so, and it is true today — no new behaviour until the *Source
-  // file editing* section lands. When it stops being true, this test is the one
-  // that has to be told.
+// What being code adds to a text file, so far. Spelled out like MARKDOWN_ONLY,
+// and for the same reason: growing it without thinking is a failure here.
+const SOURCE_ONLY = [
+  'KeyJ ctrl', 'KeyJ ctrl+shift'   // the indent stage, and its selecting pair
+];
+
+test('a source file is a text file except for the indent stage on ctrl+j', () => {
+  // The first entry from the spec's Source file editing section. Everything
+  // else is still text mode, chord for chord — when the token motions land,
+  // SOURCE_ONLY is the list that has to be told.
   assert.deepStrictEqual(Object.keys(source).sort(), Object.keys(text).sort());
-  for (const chord of Object.keys(text)) assertSameCommand(source[chord], text[chord], chord);
+  const differ = Object.keys(text).filter(c => !sameCommand(text[c], source[c]));
+  assert.deepStrictEqual(differ.sort(), [...SOURCE_ONLY].sort());
+});
+
+test('source ctrl+j walks indent, line start, line above — and shift selects the same walk', () => {
+  const doc = 'if x:\n  doit\ndone';
+  const start = doc.indexOf('  doit');
+  let pos = doc.indexOf('doit') + 4;
+  const walked = [];
+  for (let i = 0; i < 3; i++) { pos = runChord(source, 'KeyJ ctrl', doc, pos).head; walked.push(pos); }
+  assert.deepStrictEqual(walked, [start + 2, start, start - 1],
+    'the indent, the line start, the end of the line above');
+  assert.strictEqual(runChord(source, 'KeyJ ctrl+shift', doc, doc.indexOf('doit') + 4).head,
+                     start + 2, 'shift+ctrl+j selects exactly as far as the first stage moves');
+  // ...where a text file has no indent stage at all.
+  assert.strictEqual(runChord(text, 'KeyJ ctrl', doc, doc.indexOf('doit') + 4).head, start,
+                     'text mode goes straight to the line start');
+});
+
+test('an indented line in a ```sh fence gets the indent stage too', () => {
+  // A fence is a document of another kind inside this one: when source mode's
+  // ctrl+j grew its indent stage, the fence had to grow it in the same commit.
+  const doc = '# title\n\n```sh\nif x; then\n  echo a\nfi\n```\n\nafter\n';
+  const line = doc.indexOf('  echo a');
+  assert.strictEqual(runChord(markdown, 'KeyJ ctrl', doc, line + 4).head, line + 2, 'to the indent');
+  assert.strictEqual(runChord(markdown, 'KeyJ ctrl', doc, line + 2).head, line, 'then the line start');
+  assert.strictEqual(runChord(markdown, 'KeyJ ctrl', doc, line).head, line - 1, 'then the line above');
 });
 
 test("'shell' still means source, and by the same function", () => {

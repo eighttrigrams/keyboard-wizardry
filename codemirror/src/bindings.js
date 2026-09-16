@@ -22,11 +22,12 @@
 //               and the option four are the plain word and line motions that
 //               markdown mode already falls back to everywhere outside a fence.
 //   'source'    a source-code file that is not Lisp — .sh, .py, a Makefile, a
-//               dot-rc file, an ignore file, .yaml, .toml, .js. Exactly 'text'
-//               today, and named all the same; see sourceBindings for why that
-//               is not ceremony. 'shell' is this mode's first, narrower name —
-//               from when the only source files the scheme had met were shell
-//               scripts — and still resolves to it.
+//               dot-rc file, an ignore file, .yaml, .toml, .js. Text mode plus
+//               the indent stage on ctrl+j: to the indentation first, then the
+//               line start, then the end of the line above. 'shell' is this
+//               mode's first, narrower name — from when the only source files
+//               the scheme had met were shell scripts — and still resolves
+//               to it.
 //   'clojure'   a Clojure source file — .clj, .cljs, .cljc, .edn. The same 47
 //               chords again; the same eight that markdown overrides are
 //               overridden, and to the same things, because a .clj is what a
@@ -53,7 +54,7 @@
 //                          Clojure, where the option four move by form, and
 //                          shell-like, where the ctrl pair goes back to being the
 //                          ends of the line.
-//       sourceBindings     ...+ nothing, yet.
+//       sourceBindings     ...+ the indent stage on ctrl+j, and nothing else yet.
 //       clojureBindings    ...+ the same eight markdown overrides, with the
 //                          fence question already answered. Markdown asks *am I
 //                          in a ```clojure block* and *am I in a shell-like
@@ -74,7 +75,8 @@
 // So this package has no dependencies. That is deliberate.
 
 import {sentenceStart, sentenceEnd,
-        lineStartOrPrevEnd, lineEndOrNextStart} from './motions.js';
+        lineStartOrPrevEnd, lineEndOrNextStart,
+        indentOrLineStartOrPrevEnd} from './motions.js';
 import {clojureFenceAt, shellFenceAt} from './fences.js';
 import {forwardSexp, backwardSexp, forwardDownSexp, forwardUpSexp} from './sexp.js';
 import {copySelection, pasteAtSelection, cutSelection,
@@ -192,6 +194,13 @@ const lineForward = motion(lineEndOrNextStart);
 const selectLineBack = selectTo(lineStartOrPrevEnd);
 const selectLineForward = selectTo(lineEndOrNextStart);
 
+// Source mode's ctrl+j: one stage more than the text-mode pair above — the
+// indent first, then the line start, then the end of the line above. Its
+// forward partner is text mode's lineForward unchanged: the spec gives ctrl+l
+// no indent stage, an end of line being an end of line in any language.
+const sourceLineBack = motion(indentOrLineStartOrPrevEnd);
+const selectSourceLineBack = selectTo(indentOrLineStartOrPrevEnd);
+
 // A sexp motion, over the whole document rather than over a fence in one. The
 // four take (text, pos, from, to) because in markdown they are confined to the
 // block they were found in; a Clojure *file* is that block, so the bounds are
@@ -214,9 +223,14 @@ const blockForward = motion(sentenceEnd);
 const selectBlockBack = selectTo(sentenceStart);
 const selectBlockForward = selectTo(sentenceEnd);
 
-const proseBack = motion(inShellFence(lineStartOrPrevEnd, sentenceStart));
+// Inside a shell-like fence the backward motion is *source mode's*, indent
+// stage and all — a fence is a document of another kind inside this one, and
+// the chord should mean there what it means in a file of that kind. When source
+// mode's ctrl+j grew its indent stage, the fence had to grow it in the same
+// commit or the claim would have quietly become false.
+const proseBack = motion(inShellFence(indentOrLineStartOrPrevEnd, sentenceStart));
 const proseForward = motion(inShellFence(lineEndOrNextStart, sentenceEnd));
-const selectProseBack = selectTo(inShellFence(lineStartOrPrevEnd, sentenceStart));
+const selectProseBack = selectTo(inShellFence(indentOrLineStartOrPrevEnd, sentenceStart));
 const selectProseForward = selectTo(inShellFence(lineEndOrNextStart, sentenceEnd));
 
 // A chord that is bound to nothing happening. Not the same as an unbound chord:
@@ -386,21 +400,29 @@ export function textBindings(commands) {
 }
 
 // A source-code file that is not Lisp — a shell script, a .py, a Makefile, a
-// .yaml, a .js — and today that is a text file: none of them has a block a
-// motion could move between or a fenced language inside it.
+// .yaml, a .js. A text file, except where being code makes a difference, and
+// the differences land here one spec section at a time:
 //
-// **Named anyway, rather than pointing .py at 'text'.** Two reasons, and the
-// second is the one that matters. It is honest: an editor asked what mode it is
-// in should answer with what it is editing. And it is where the difference goes
-// when there is one — the spec's *Source file editing* section already says
-// what: an indentation-aware ctrl+j (to the indent, then the line start, then
-// the line above), token motion that knows what a token is in code, a
-// camelCase-aware pair one modifier up. On the day those land, this function
-// grows a body and every consumer that already says 'source' — or 'shell', its
-// old name — gets it; the alternative is finding every caller that said 'text'
-// and deciding, one at a time, which of them meant a source file.
+//   ctrl+j            **the indent stage.** To the start of the indentation
+//                     first — in code that is where the line begins as far as
+//                     reading it is concerned — then the line start, then the
+//                     end of the line above. On an unindented line the first
+//                     two stages coincide, and the chord is text mode's
+//                     exactly. ctrl+l is *inherited*, not overridden: the spec
+//                     gives it no indent stage, an end of line being an end of
+//                     line in any language.
+//
+// Still to come from the spec's *Source file editing* section: token motion
+// that knows what a token is in code, a camelCase-aware pair one modifier up,
+// and the token deletes.
+//
+// The same difference reaches a shell-like fence in a markdown document
+// through proseBack above, so a ```sh block and a .sh file cannot drift apart.
 export function sourceBindings(commands) {
-  return multiLineBindings(commands);
+  return Object.assign(multiLineBindings(commands), {
+    'KeyJ ctrl': sourceLineBack,
+    'KeyJ ctrl+shift': selectSourceLineBack
+  });
 }
 
 // The old name, as the same function and not as a copy — see SHELL above.

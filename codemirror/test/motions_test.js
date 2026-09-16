@@ -9,7 +9,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert';
 import {sentenceStart, sentenceEnd,
-        lineStartOrPrevEnd, lineEndOrNextStart} from '../src/motions.js';
+        lineStartOrPrevEnd, lineEndOrNextStart,
+        indentOrLineStartOrPrevEnd} from '../src/motions.js';
 
 const B = '  ';
 
@@ -195,5 +196,73 @@ test('neither line motion ever moves past an end, from anywhere at all', () => {
     assert.ok(back >= 0 && fwd <= text.length, 'both stay inside the document');
     assert.ok(back < pos || pos === 0, `backward stood still at ${pos}`);
     assert.ok(fwd > pos || pos === text.length, `forward stood still at ${pos}`);
+  }
+});
+
+// --- source mode's ctrl+j: the indent stage ----------------------------------
+//
+// The spec's Source file editing section: to the start of the indentation,
+// pressed again to the start of the line, pressed again to the end of the line
+// above. Same caret convention as everything above.
+
+test('source ctrl+j goes to the indent first, then the line start, then the line above', () => {
+  landsOn(indentOrLineStartOrPrevEnd, 'if x:\n  do|it\ndone', 'if x:\n  |doit\ndone');
+  landsOn(indentOrLineStartOrPrevEnd, 'if x:\n  |doit\ndone', 'if x:\n|  doit\ndone');
+  landsOn(indentOrLineStartOrPrevEnd, 'if x:\n|  doit\ndone', 'if x:|\n  doit\ndone');
+});
+
+test('from the end of an indented line, the walk has all three stops', () => {
+  const [text] = unmark('if x:\n  doit|\ndone');
+  let pos = 'if x:\n  doit'.length;
+  const walked = [];
+  for (let i = 0; i < 4; i++) { pos = indentOrLineStartOrPrevEnd(text, pos); walked.push(pos); }
+  const start = 'if x:\n'.length;
+  assert.deepStrictEqual(walked, [start + 2, start, start - 1, 0],
+    'the indent, the line start, the end of the line above, and on up it goes');
+});
+
+test('a caret inside the indentation goes to the line start, not to the indent', () => {
+  // The indent stage is behind it already — leftwards is where ctrl+j heads.
+  landsOn(indentOrLineStartOrPrevEnd, 'if x:\n |  doit\ndone', 'if x:\n|   doit\ndone');
+});
+
+test('on an unindented line it is lineStartOrPrevEnd exactly', () => {
+  const text = 'alpha\nbeta\ngamma';
+  for (let pos = 0; pos <= text.length; pos++) {
+    assert.strictEqual(indentOrLineStartOrPrevEnd(text, pos), lineStartOrPrevEnd(text, pos),
+      `differs at ${pos} in a document with no indentation`);
+  }
+});
+
+test('a line of nothing but whitespace has no indent stage', () => {
+  // There is no first non-blank column, so parking the caret at the end of the
+  // blanks would be a stop that means nothing; the line start is the next stop.
+  landsOn(indentOrLineStartOrPrevEnd, 'alpha\n  |\ngamma', 'alpha\n|  \ngamma');
+  landsOn(indentOrLineStartOrPrevEnd, 'alpha\n |\ngamma', 'alpha\n| \ngamma');
+  landsOn(indentOrLineStartOrPrevEnd, 'alpha\n|  \ngamma', 'alpha|\n  \ngamma');
+});
+
+test('tabs indent exactly like spaces', () => {
+  landsOn(indentOrLineStartOrPrevEnd, 'a:\n\tdo|it', 'a:\n\t|doit');
+  landsOn(indentOrLineStartOrPrevEnd, 'a:\n\t|doit', 'a:\n|\tdoit');
+});
+
+test('given bounds, the indent walk does not leave them', () => {
+  // A caret inside a ```sh fence, on an indented line at the top of the block.
+  const text = '```sh\n  echo a\necho b\n```\n';
+  const from = text.indexOf('  echo a');
+  const to = text.lastIndexOf('```');
+  assert.strictEqual(indentOrLineStartOrPrevEnd(text, from + 4, from, to), from + 2, 'to the indent');
+  assert.strictEqual(indentOrLineStartOrPrevEnd(text, from + 2, from, to), from, 'to the block start');
+  assert.strictEqual(indentOrLineStartOrPrevEnd(text, from, from, to), from, 'and not out of it');
+});
+
+test('the indent walk never moves past an end, from anywhere at all', () => {
+  const text = 'def f():\n    return 1\n\n  \nplain\n';
+  for (let pos = 0; pos <= text.length; pos++) {
+    const back = indentOrLineStartOrPrevEnd(text, pos);
+    assert.ok(back <= pos, `backward from ${pos} gave ${back}`);
+    assert.ok(back >= 0, 'stays inside the document');
+    assert.ok(back < pos || pos === 0, `stood still at ${pos}`);
   }
 });

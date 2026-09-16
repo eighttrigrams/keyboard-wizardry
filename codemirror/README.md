@@ -32,7 +32,7 @@ layouts:
 ```js
 install(view, commands)                     // 'markdown' — the default, 47 chords
 install(view, commands, {mode: 'text'})     // 'text'     — a .txt, the same 47
-install(view, commands, {mode: 'source'})   // 'source'   — a .sh/.py/Makefile, today == text
+install(view, commands, {mode: 'source'})   // 'source'   — a .sh/.py/Makefile: text + the indent stage
 install(view, commands, {mode: 'clojure'})  // 'clojure'  — a .clj, the same 47
 install(view, commands, {mode: 'input'})    // 'input'    — one line, 31 chords
 ```
@@ -50,7 +50,7 @@ nothing to open or move or indent one.
 |---|---|---|---|---|---|
 | `option+j` / `option+l` | word, or form inside a Clojure fence | word, plainly | word, plainly | form, always | word, plainly |
 | `option+i` / `option+k` | line, or in and out of a form | line | line | in and out of a form | swallowed |
-| `ctrl+j` / `ctrl+l` | block start / end, or the line inside a shell-like fence | line start / end, then the neighbouring line | the same | block start / end — which here is the top-level form | line start / end, with no neighbouring line to reach |
+| `ctrl+j` / `ctrl+l` | block start / end, or the line inside a shell-like fence | line start / end, then the neighbouring line | `ctrl+j` stops at the indent first; `ctrl+l` as text | block start / end — which here is the top-level form | line start / end, with no neighbouring line to reach |
 | `cmd+i` / `cmd+k` | up and down | up and down | up and down | up and down | swallowed |
 | lines, paging, scrolling | ✓ | ✓ | ✓ | ✓ | — |
 
@@ -68,9 +68,11 @@ already heading — and `ctrl+l` from the end of a line to the start of the one
 below. CodeMirror's own `cursorLineStart` stops dead there, which makes the
 second press a no-op at exactly the place it is most natural to press: your hand
 is on the key because you just used it. So text and source mode bind the
-library's own motions instead (`lineStartOrPrevEnd`, `lineEndOrNextStart`), and
-their shifted pair is the same motion handed to `selectTo` — one definition, so
-`shift+ctrl+j` cannot select somewhere `ctrl+j` never goes.
+library's own motions instead (`lineStartOrPrevEnd`, `lineEndOrNextStart`; in
+source mode the backward half is `indentOrLineStartOrPrevEnd`, the same walk
+with the indent as its first stop), and their shifted pair is the same motion
+handed to `selectTo` — one definition, so `shift+ctrl+j` cannot select somewhere
+`ctrl+j` never goes.
 
 ### Two languages inside a fence, and no third
 
@@ -80,7 +82,7 @@ mean there what it means in a file of that kind. Markdown mode knows two:
 | fence | what changes | why |
 |---|---|---|
 | ```` ```clojure ```` (also `clj`, `cljs`, `cljc`, `edn`) | `option+j/l/i/k` move by form | there is reader syntax to move over |
-| ```` ```sh ```` (also `bash`, `zsh`, `ksh`, `fish`, `shell`, `console`, `conf`, `env`, `gitignore`, `dockerignore`) | `ctrl+j` / `ctrl+l` are the ends of the *line* | a code block has no blank line in it, so "the end of this block" is the far side of the whole listing |
+| ```` ```sh ```` (also `bash`, `zsh`, `ksh`, `fish`, `shell`, `console`, `conf`, `env`, `gitignore`, `dockerignore`) | `ctrl+j` / `ctrl+l` are source mode's line motions, indent stage included | a code block has no blank line in it, so "the end of this block" is the far side of the whole listing |
 
 Everything else — ```` ```js ````, ```` ```python ````, an unlabelled fence —
 keeps the prose bindings. That is the safe direction to be wrong in: block
@@ -100,7 +102,7 @@ overrides, and source is that plus nothing:
 sharedBindings          char motions, deleting, clipboard, undo
   multiLineBindings     up and down, line ops, paging, scrolling  ← text
     markdownBindings    + blocks and fences
-    sourceBindings      + nothing, yet
+    sourceBindings      + the indent stage on ctrl+j
     clojureBindings     + the same eight, the fence question answered
   inputBindings         one line, eight chords swallowed
 ```
@@ -110,19 +112,42 @@ function. It also means markdown's fence-aware four fall back, outside a fence,
 to exactly the commands text mode binds — the two are not two behaviours that
 resemble each other, in prose they are one.
 
-### Why `'source'` exists when it is `'text'`
+### `'source'`: text, plus what being code changes
 
 A source file that is not Lisp — `.sh` and its family, a `.py`, a `Makefile`, a
 dot-rc file, an ignore file, `.yaml`, `.toml`, `.js` — has no block a motion
-could move between and no fenced language inside it, so today the two tables are
-identical and a test asserts it. It is named all the same, for the reason that
-matters: it is where the difference goes when there is one — and the spec's
-*Source file editing* section already says what: an indentation-aware `ctrl+j`
-(to the indent, then the line start, then the line above), token motion that
-knows what a token is in code, a camelCase-aware pair one modifier up. On that
-day `sourceBindings` grows a body and every consumer that already says
-`'source'` gets it. The alternative is finding every caller that said `'text'`
-and deciding, one at a time, which of them meant a source file.
+could move between and no fenced language inside it, so it is text mode except
+where being code makes a difference. The differences land one spec section at a
+time, and so far there is one — **the indent stage**:
+
+```
+ctrl+j   → the start of the indentation first
+  if x:                     if x:
+    do|it               →     |doit
+
+ctrl+j   pressed there again → the start of the line
+  if x:                     if x:
+    |doit               →   |  doit
+
+ctrl+j   and again → the end of the line above, as in a text file
+  if x:                     if x:|
+  |  doit               →     doit
+```
+
+In code the first non-blank column is where the line begins as far as reading it
+is concerned, so that is the first stop; column zero is one press further, the
+line above one more. On an unindented line the first two stops coincide and the
+chord is text mode's exactly — a test asserts that offset by offset. `ctrl+l` is
+*inherited*, not overridden: the spec gives it no indent stage, an end of line
+being an end of line in any language. And the same difference reaches an
+indented line inside a ```` ```sh ```` fence, because a fence is a file of that
+kind — see the fence table above.
+
+Still to come from the spec's *Source file editing* section: token motion that
+knows what a token is in code, a camelCase-aware pair one modifier up, and the
+token deletes. Each lands here, and every consumer that says `'source'` — or
+`'shell'`, its old name — gets it; the alternative is finding every caller that
+said `'text'` and deciding, one at a time, which of them meant a source file.
 
 `'shell'` is this mode's first, narrower name — the spec's source category
 *contains* the shell script, so the mode widened rather than changed — and it

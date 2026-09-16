@@ -127,6 +127,37 @@ export function lineStartOrPrevEnd(text, pos, from, to) {
   return start > lo ? start - 1 : lo;
 }
 
+// ctrl+j in a *source* file: the start of the indentation, then — standing on
+// it — the start of the line, then the end of the line above. One stage more
+// than lineStartOrPrevEnd, because in code the first non-blank column is where
+// the line begins as far as reading it is concerned; column zero is one press
+// further, and the line above one more after that. The spec's Source file
+// editing section, verbatim.
+//
+// On a line with no indentation the first two stages are the same place, so the
+// walk simply has one stop fewer — pressed from anywhere in the line it is the
+// line start, then the end of the line above, which is lineStartOrPrevEnd
+// exactly. A line of nothing but whitespace reads the same way: there is no
+// first non-blank column, so the indent stage collapses into the line start
+// rather than parking the caret at the end of trailing blanks.
+//
+// Bounded like its siblings, for a caret inside a fenced block — the fence
+// question is the caller's (see inShellFence), the confinement is this one's.
+export function indentOrLineStartOrPrevEnd(text, pos, from, to) {
+  const [lo, hi] = bounds(text, from, to);
+  pos = within(pos, lo, hi);
+  if (pos <= lo) return lo;
+  const nl = text.lastIndexOf('\n', pos - 1);
+  const start = nl < lo ? lo : nl + 1;
+  const blanks = /^[ \t]*/.exec(text.slice(start, hi))[0].length;
+  const lineEnd = text.indexOf('\n', start);
+  const indented = start + blanks < (lineEnd < 0 || lineEnd > hi ? hi : lineEnd);
+  const indent = indented ? within(start + blanks, lo, hi) : start;
+  if (pos > indent) return indent;
+  if (pos > start) return start;
+  return start > lo ? start - 1 : lo;
+}
+
 // ctrl+l: the end of this line, or — standing on it already — the start of the
 // line below.
 export function lineEndOrNextStart(text, pos, from, to) {
