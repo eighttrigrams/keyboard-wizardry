@@ -1,17 +1,19 @@
 # File types
 
-- Markdown. *.md
+- Markdown. 
+  - *.md
 - Text. 
-    - *.txt
-    - .gitignore
+      - *.txt
 - Lisp-like
     - *.clj
     - *.cljs
     - *.cljc
     - *.edn
-- Source code files
+- Source code files (non lisp, uses indendation to some degree)
     - *.sh
     - .bashrc, .zshrc, .*rc
+    - .gitignore
+    - .env
     - *.py
     - Makefile
     - *.toml

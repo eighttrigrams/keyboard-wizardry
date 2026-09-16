@@ -122,7 +122,22 @@ ctrl+l   inside the last block → the end of the document
 # Lisp-like Source files editing
 
 - option+j moves one SEXP leftwards
-- option+k moves on SEXP rightwards
+- option+l moves one SEXP rightwards
+- option+k moves down, to the beginning of the next SEXP
 - ctrl+j inside a SEXP, moves to its beginning
 - ctrl+k inside a SEXP, moves to its end
 - option+backspace delete last SEXP
+
+```
+option+l   → over the next SEXP
+  ((abc)| (ded) (def))    →   ((abc) (ded)| (def))
+
+option+k   → down, into the next SEXP
+  ((abc)| (ded) (def))    →   ((abc) (|ded) (def))
+
+ctrl+j   → the beginning of the enclosing SEXP
+  ((abc) (cde) | (efg))   →   (|(abc) (cde) (efg))
+
+ctrl+k   → its end
+  ((abc) (cde) | (efg))   →   ((abc) (cde) (efg)|)
+```
