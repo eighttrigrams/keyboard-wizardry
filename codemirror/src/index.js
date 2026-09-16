@@ -11,6 +11,7 @@
 //   chord(event)                   a keydown event as a chord string, e.g. "KeyJ alt"
 //   motion(fn)                     a pure (text, pos) -> pos as a CodeMirror command
 //   selectTo(fn)                   the same, but selecting rather than moving
+//   deleteTo(fn)                   the same, but removing what lies between
 //   sentenceStart/sentenceEnd      the markdown "sentence" motions themselves
 //   lineStartOrPrevEnd/...NextStart  the line motions text mode uses
 //   indentOrLineStartOrPrevEnd     source mode's ctrl+j — the indent, then the
@@ -40,7 +41,8 @@
 export {install, bindings,
         markdownBindings, textBindings, sourceBindings, shellBindings,
         clojureBindings, inputBindings, documentBindings,
-        chord, motion, selectTo, sexpAware, inShellFence, swallow,
+        chord, motion, selectTo, deleteTo, sexpAware, sexpAwareDelete,
+        inShellFence, swallow,
         MARKDOWN, TEXT, SOURCE, SHELL, CLOJURE, INPUT, DOCUMENT} from './bindings.js';
 export {modeFor} from './file-types.js';
 export {singleLine, noNewlines, oneLine} from './single-line.js';

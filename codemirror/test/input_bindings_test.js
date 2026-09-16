@@ -52,12 +52,19 @@ const DEAD = [
   'KeyI alt+shift', 'KeyK alt+shift'
 ];
 
+// The other reason a chord can be missing from a one-line field, and a different
+// reason from MULTI_LINE_ONLY: not "there is no second line" but "there is no
+// Clojure in a search box". ctrl+option+i and ctrl+option+k move out of and into
+// a list, and the document layout has them because a markdown document can hold
+// a ```clojure fence. A title field cannot hold one.
+const STRUCTURAL_ONLY = ['KeyI alt+ctrl', 'KeyK alt+ctrl'];
+
 test('the default mode is the document layout, unchanged', () => {
   // No consumer passes a mode today, and none of them should change behaviour
   // because modes now exist.
   assert.deepStrictEqual(Object.keys(bindings(cmds)).sort(),
                          Object.keys(documentBindings(cmds)).sort());
-  assert.strictEqual(Object.keys(document_).length, 47);
+  assert.strictEqual(Object.keys(document_).length, 50);
 });
 
 test('an unknown mode throws rather than falling back', () => {
@@ -106,7 +113,7 @@ test('the multi-line-only chords are gone', () => {
 
 test('and nothing else was dropped', () => {
   const dropped = Object.keys(document_).filter(c => !(c in input));
-  assert.deepStrictEqual(dropped.sort(), [...MULTI_LINE_ONLY].sort());
+  assert.deepStrictEqual(dropped.sort(), [...MULTI_LINE_ONLY, ...STRUCTURAL_ONLY].sort());
 });
 
 test('char motion, deleting, clipboard and undo are identical to document mode', () => {

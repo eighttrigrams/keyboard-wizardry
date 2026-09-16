@@ -14,8 +14,10 @@
 //
 //   'markdown'  the default, and what every consumer had before modes existed: a
 //               markdown document, with blocks to move between and Clojure
-//               fences to move inside. 47 chords.
-//   'text'      a text file. The same 47 chords; eight of them do something
+//               fences to move inside. 50 chords — the 48 every document has,
+//               and the two leftward structural ones, which only a document
+//               that can contain Clojure has anything to do with.
+//   'text'      a text file. The 48; nine of them do something
 //               simpler, because there are no blocks and no fences. ctrl+j and
 //               ctrl+l are the ends of the *line* — and, pressed again from
 //               there, the end of the line above and the start of the one below —
@@ -28,11 +30,12 @@
 //               mode's first, narrower name — from when the only source files
 //               the scheme had met were shell scripts — and still resolves
 //               to it.
-//   'clojure'   a Clojure source file — .clj, .cljs, .cljc, .edn. The same 47
-//               chords again; the same eight that markdown overrides are
+//   'clojure'   a Clojure source file — .clj, .cljs, .cljc, .edn. The same 49
+//               chords as markdown; the same eight that markdown overrides are
 //               overridden, and to the same things, because a .clj is what a
-//               ```clojure block is a piece of. 47 chords.
-//   'input'     one line, and only one — a title field, a search box. 31 chords.
+//               ```clojure block is a piece of — and the two structural chords
+//               apply to the whole file rather than to a fence in it.
+//   'input'     one line, and only one — a title field, a search box. 32 chords.
 //
 // What a mode drops or changes, it drops or changes because *the document is not
 // that shape*, never because a chord was reconsidered. There is no block in a
@@ -78,7 +81,8 @@ import {sentenceStart, sentenceEnd,
         lineStartOrPrevEnd, lineEndOrNextStart,
         indentOrLineStartOrPrevEnd} from './motions.js';
 import {clojureFenceAt, shellFenceAt} from './fences.js';
-import {forwardSexp, backwardSexp, forwardDownSexp, forwardUpSexp} from './sexp.js';
+import {forwardSexp, backwardSexp, forwardDownSexp, forwardUpSexp,
+        backwardUpSexp, backwardDownSexp} from './sexp.js';
 import {copySelection, pasteAtSelection, cutSelection,
         newLineBelow, newLineAbove,
         scrollDown, scrollUp, cursorViewportUp, cursorViewportDown,
@@ -140,6 +144,47 @@ export function selectTo(fn) {
     const target = fn(view.state.doc.toString(), selection.head);
     view.dispatch({selection: {anchor: selection.anchor, head: target}, scrollIntoView: true});
     return true;
+  };
+}
+
+// Removing the text between the caret and somewhere — the shape every kill in
+// this scheme has. A selection is deleted as it stands, which is what any
+// delete key does and what stops a kill from reaching past a selection the user
+// made on purpose.
+function removeBetween(view, a, b) {
+  if (a === b) return true;
+  const from = a < b ? a : b;
+  const to = a < b ? b : a;
+  view.dispatch({changes: {from, to, insert: ''},
+                 selection: {anchor: from, head: from},
+                 scrollIntoView: true});
+  return true;
+}
+
+// A pure motion as a *deletion*: the function says how far the kill reaches and
+// this removes what lies between there and the caret. The motion-shaped sibling
+// of motion() and selectTo(), so a kill and the movement it mirrors cannot
+// disagree about where a form ends — option+delete removes exactly what
+// option+j would have moved over.
+export function deleteTo(fn) {
+  return function (view) {
+    const sel = view.state.selection.main;
+    if (sel.from !== sel.to) return removeBetween(view, sel.from, sel.to);
+    return removeBetween(view, fn(view.state.doc.toString(), sel.head), sel.head);
+  };
+}
+
+// The same, fence-aware: a kill by form inside a ```clojure block, and the
+// fallback everywhere else. sexpAware() for deletions, and separate from it
+// because what it does with the answer is a change rather than a selection.
+export function sexpAwareDelete(kill, fallback) {
+  return function (view) {
+    const sel = view.state.selection.main;
+    if (sel.from !== sel.to) return removeBetween(view, sel.from, sel.to);
+    const text = view.state.doc.toString();
+    const fence = clojureFenceAt(text, sel.head);
+    if (!fence) return fallback(view);
+    return removeBetween(view, kill(text, sel.head, fence.from, fence.to), sel.head);
   };
 }
 
@@ -214,6 +259,16 @@ const sexpForward = motion(overTheFile(forwardSexp));
 const sexpUp = motion(overTheFile(forwardUpSexp));
 const sexpDown = motion(overTheFile(forwardDownSexp));
 
+// The leftward pair, one modifier up: ctrl+option+i out of this list to the
+// left, ctrl+option+k into the previous one at its right edge. Mirrors of
+// option+i and option+k, and the spec names them in exactly those words.
+const sexpUpBack = motion(overTheFile(backwardUpSexp));
+const sexpDownBack = motion(overTheFile(backwardDownSexp));
+
+// option+delete in a Clojure file: backward-kill-sexp, the same bounds and the
+// same motion as option+j, removed rather than walked.
+const killFormBack = deleteTo(overTheFile(backwardSexp));
+
 // The block pair, unwrapped. Markdown's asks about a shell-like fence first and
 // falls back to these; a Clojure file has no fence to ask about, so these are
 // what is left — the same two pure motions, on the same keys, reached without a
@@ -270,6 +325,15 @@ function sharedBindings(commands) {
 
     // Deleting. deleteLine survives into input mode, where it empties the field —
     // which is a chord for "clear this box" and reads as one.
+    //
+    // option+delete is the mirror of option+= and was unbound for a long while,
+    // which worked only because the browser does very nearly this on its own.
+    // The spec names it — "delete last token" in a source file, "delete last
+    // SEXP" in a Lisp one — so it is the scheme's chord and belongs in the
+    // table. Where the document has forms in it, the modes below override it
+    // with one; a group backwards is what "the thing to the left" means when
+    // there are no forms.
+    'Backspace alt': commands.deleteGroupBackward,
     'Equal alt': commands.deleteGroupForward,
     'Equal meta': commands.deleteCharForward,
     'Backspace ctrl': commands.deleteToLineStart,
@@ -381,7 +445,21 @@ export function markdownBindings(commands) {
     'KeyJ ctrl': proseBack,
     'KeyL ctrl': proseForward,
     'KeyJ ctrl+shift': selectProseBack,
-    'KeyL ctrl+shift': selectProseForward
+    'KeyL ctrl+shift': selectProseForward,
+
+    // The leftward structural pair, which exists only where there is structure.
+    // Inside a ```clojure fence they are the motions; outside one there is
+    // nothing for them to mean, so they are *swallowed* rather than left
+    // unbound — the same choice DEAD_IN_ONE_LINE makes, and for the same
+    // reason: a chord the scheme has given a meaning must not pick up a second
+    // one from whichever app the caret happens to be in.
+    'KeyI alt+ctrl': sexpAware(backwardUpSexp, swallow),
+    'KeyK alt+ctrl': sexpAware(backwardDownSexp, swallow),
+
+    // Kill the form to the left, inside a fence; the group to the left outside
+    // one, which is what sharedBindings already binds and what the key did
+    // before it was in any table at all.
+    'Backspace alt': sexpAwareDelete(backwardSexp, commands.deleteGroupBackward)
   });
 }
 
@@ -474,7 +552,17 @@ export function clojureBindings(commands) {
     'KeyJ ctrl': blockBack,
     'KeyL ctrl': blockForward,
     'KeyJ ctrl+shift': selectBlockBack,
-    'KeyL ctrl+shift': selectBlockForward
+    'KeyL ctrl+shift': selectBlockForward,
+
+    // The leftward structural pair, over the whole file — the file being the
+    // fence. In markdown these two ask for the block first; here there is
+    // nothing to ask.
+    'KeyI alt+ctrl': sexpUpBack,
+    'KeyK alt+ctrl': sexpDownBack,
+
+    // backward-kill-sexp, over the whole file: exactly what option+j moves
+    // over, removed instead of walked.
+    'Backspace alt': killFormBack
   });
 }
 

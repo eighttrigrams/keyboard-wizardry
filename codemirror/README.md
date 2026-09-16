@@ -8,8 +8,8 @@ another editor.
 editing* section of the top-level README together with the *Markdown editing*
 one: the motions and their selecting variants, the delete and line operations,
 page and document navigation, viewport centring, and a hand-rolled clipboard.
-47 chords on a markdown document, the same 47 on a text file, a shell script or
-a Clojure source file, 31 on a one-line field. See *Five modes*.
+50 chords on a markdown document and on a Clojure source file, 48 of those on a
+text file or a source file, 32 on a one-line field. See *Five modes*.
 
 It was two sets for a while, because tracker had `ctrl+j` / `ctrl+l` as line start
 and end while blog had them as the markdown sentence motions. That turned out to
@@ -30,11 +30,11 @@ One layout on five shapes of document, which is not the same thing as five
 layouts:
 
 ```js
-install(view, commands)                     // 'markdown' — the default, 47 chords
-install(view, commands, {mode: 'text'})     // 'text'     — a .txt, the same 47
+install(view, commands)                     // 'markdown' — the default, 50 chords
+install(view, commands, {mode: 'text'})     // 'text'     — a .txt, 48 of them
 install(view, commands, {mode: 'source'})   // 'source'   — a .sh/.py/Makefile: text + the indent stage
-install(view, commands, {mode: 'clojure'})  // 'clojure'  — a .clj, the same 47
-install(view, commands, {mode: 'input'})    // 'input'    — one line, 31 chords
+install(view, commands, {mode: 'clojure'})  // 'clojure'  — a .clj, the same 50
+install(view, commands, {mode: 'input'})    // 'input'    — one line, 32 chords
 ```
 
 `'markdown'` is what every consumer had before modes existed, unchanged, and
@@ -250,11 +250,11 @@ flattening, exported for sanitising a document before it exists.
 
 ## Structural editing, in a fenced block or a whole file
 
-Of *Structured LISP editing*, the four motions. In markdown mode they apply
+Of *Structured LISP editing*, the six motions. In markdown mode they apply
 inside a fenced `clojure`, `clj`, `cljs`, `cljc` or `edn` block and nowhere else;
 anywhere else in the prose the four option keys are the word and line motions
 they always were, and there is nothing to turn on. In `'clojure'` mode they apply
-to the whole document, which is the same four functions with the file for
+to the whole document, which is the same six functions with the file for
 bounds — see *`'clojure'`: the file is the fence*.
 
 | key | inside a Clojure fence, or in a .clj | everywhere else |
@@ -263,6 +263,17 @@ bounds — see *`'clojure'`: the file is the fence*.
 | `option+j` | back over a form | word backward |
 | `option+k` | into the next list | line down |
 | `option+i` | out of this list, rightwards | line up |
+| `ctrl+option+k` | into the previous list, at its right edge | — |
+| `ctrl+option+i` | out of this list, leftwards | — |
+| `option+delete` | kill the form to the left | the group to the left |
+
+**The last two are the only chords a text file does not have at all**, and the
+dash is the difference between two silences. In prose they are *swallowed* — the
+chord is the scheme's, there is simply no list here, so it is bound to a no-op
+and nothing underneath can give it a second meaning (the same choice
+`DEAD_IN_ONE_LINE` makes). In a `.txt`, a source file or a one-line field they
+are not in the table at all, because a document with no structure anywhere in it
+has no claim on them, and the key reaches the app.
 
 The senses and names are Calva's — `forwardSexp`, `backwardSexp`,
 `forwardDownSexp`, `forwardUpSexp` — because that is what the VSCode keymap in
@@ -278,9 +289,17 @@ delimiter, and `\(` is neither. Movement never leaves the block — and in a
 `.clj`, where the block is the file, that is the same rule with nothing to bump
 into.
 
-`backwardUpSexp` and `backwardDownSexp` are implemented and exported but not
-bound to anything — one line each in the tables when they are wanted. Nothing
-that *edits* structure (slurp, barf, drag, kill) is here yet.
+**`option+delete` is the one thing here that edits rather than moves**, and it
+edits by *being* a motion: `deleteTo(backwardSexp)` removes exactly what
+`option+j` would have walked over, so a kill and its movement cannot come to
+disagree about where a form begins. A selection is deleted as it stands, which
+is what any delete key does. It is bound in every mode — the group to the left
+where there are no forms, which is what the key did before it was in any table
+at all and what the spec calls "delete last token".
+
+Of the rest of *Structured LISP editing*, `ctrl+cmd+j` / `ctrl+cmd+l` (drag a
+form) and `option+´` (kill rightward) are not bound, and nothing else that edits
+structure — slurp, barf — is here yet.
 
 ## What it gives you
 

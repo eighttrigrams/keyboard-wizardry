@@ -112,8 +112,15 @@ function assertSameCommand(a, b, chord) {
 const MARKDOWN_ONLY = [
   'KeyJ alt', 'KeyL alt', 'KeyI alt', 'KeyK alt',   // by form inside a fence
   'KeyJ ctrl', 'KeyL ctrl',                         // by block, not by line
-  'KeyJ ctrl+shift', 'KeyL ctrl+shift'              // ...selecting
+  'KeyJ ctrl+shift', 'KeyL ctrl+shift',             // ...selecting
+  'Backspace alt'                                   // kill a form inside a fence
 ];
+
+// The two chords a document with no structure in it does not have at all —
+// ctrl+option+i out of this list leftwards, ctrl+option+k into the previous
+// one. Every other chord is in every document mode; these are in the two that
+// can hold Clojure, which is what makes them the exception worth naming.
+const STRUCTURAL = ['KeyI alt+ctrl', 'KeyK alt+ctrl'];
 
 test('the mode constants are what the strings say', () => {
   assert.strictEqual(MARKDOWN, 'markdown');
@@ -130,7 +137,7 @@ test('the default mode is markdown, which is the layout that had no name', () =>
   const byDefault = bindings(cmds);
   assert.deepStrictEqual(Object.keys(byDefault).sort(), Object.keys(markdown).sort());
   for (const chord of Object.keys(markdown)) assertSameCommand(byDefault[chord], markdown[chord], chord);
-  assert.strictEqual(Object.keys(markdown).length, 47);
+  assert.strictEqual(Object.keys(markdown).length, 50);
 });
 
 test("'document' still means markdown, and by the same function", () => {
@@ -148,15 +155,17 @@ test('an unknown mode throws, and says what the modes are', () => {
   assert.throws(() => bindings(cmds, {mode: 'sh'}), /"source"/);
 });
 
-test('a text file has the same chords as a markdown one, all 47 of them', () => {
+test('a text file has every chord a markdown one has, bar the structural pair', () => {
   // Not a smaller layout — the same one. There is nothing about a .txt that
-  // takes a key away; what changes is what eight of them can mean.
-  assert.deepStrictEqual(Object.keys(text).sort(), Object.keys(markdown).sort());
-  assert.strictEqual(Object.keys(text).length, 47);
+  // takes a key away except the two chords that need a list to move in and out
+  // of; what changes otherwise is what eight of them can mean.
+  const missing = Object.keys(markdown).filter(c => !(c in text));
+  assert.deepStrictEqual(missing.sort(), [...STRUCTURAL].sort());
+  assert.strictEqual(Object.keys(text).length, 48);
 });
 
-test('and 39 of them are the very same command', () => {
-  const differ = Object.keys(markdown).filter(c => !sameCommand(markdown[c], text[c]));
+test('and 39 of those 48 are the very same command', () => {
+  const differ = Object.keys(text).filter(c => !sameCommand(markdown[c], text[c]));
   assert.deepStrictEqual(differ.sort(), [...MARKDOWN_ONLY].sort());
 });
 
@@ -403,9 +412,12 @@ test('the tables share no mutable state', () => {
 // everywhere the document is not Clojure-shaped — and the one genuine difference
 // is that there is no outside to fall back to.
 
-test('a Clojure file has the same chords as every other document, all 47', () => {
+test('a Clojure file has the same chords as a markdown one, all 50', () => {
+  // Including the structural pair, which is the whole of what these two modes
+  // have and the other three do not: they are the documents that can hold
+  // Clojure.
   assert.deepStrictEqual(Object.keys(clojure).sort(), Object.keys(markdown).sort());
-  assert.strictEqual(Object.keys(clojure).length, 47);
+  assert.strictEqual(Object.keys(clojure).length, 50);
 });
 
 test('and it differs from a text file in exactly the eight markdown differs in', () => {
@@ -456,7 +468,7 @@ test('the file is the fence: inside a ```clojure block, markdown does what cloju
   const body = '(defn alpha [x]\n  (inc x))\n\n(defn beta [y]\n  (dec y))\n';
   const fenced = '# a note\n\n```clojure\n' + body + '```\n\nafter\n';
   const offset = fenced.indexOf(body);
-  for (const chord of ['KeyJ alt', 'KeyL alt', 'KeyI alt', 'KeyK alt']) {
+  for (const chord of ['KeyJ alt', 'KeyL alt', 'KeyI alt', 'KeyK alt', ...STRUCTURAL]) {
     for (let pos = 0; pos < body.length; pos++) {
       const inFile = runChord(clojure, chord, body, pos).head;
       const inFence = runChord(markdown, chord, fenced, offset + pos).head;
@@ -506,6 +518,95 @@ test('everything above the form is inherited, so it is identical to a text file'
                      'KeyJ meta', 'KeyL meta', 'KeyJ meta+shift', 'KeyL meta+shift',
                      'KeyC alt', 'KeyV alt', 'KeyX alt', 'KeyA alt', 'Backquote alt'];
   for (const chord of INHERITED) assertSameCommand(clojure[chord], text[chord], chord);
+});
+
+test('ctrl+option+i goes out of this list leftwards, ctrl+option+k into the previous one', () => {
+  // The mirrors of option+i and option+k, which the spec names in exactly those
+  // words — implemented in sexp.js from the start and, until now, bound to
+  // nothing, so the two chords did nothing at all in a .clj.
+  const doc = '(a (b c) d)';
+  assert.strictEqual(runChord(clojure, 'KeyI alt+ctrl', doc, doc.indexOf('c')).head,
+                     doc.indexOf('(b'), 'out of the inner list, to its left');
+  assert.strictEqual(runChord(clojure, 'KeyK alt+ctrl', doc, doc.indexOf('d')).head,
+                     doc.indexOf(') d'), 'back into the list before the caret, at its right edge');
+});
+
+test('...and they are the ones the option pair mirrors', () => {
+  // option+i out and rightwards, ctrl+option+i out and leftwards, from the very
+  // same caret: the two ends of the list it was standing in.
+  const doc = '(a (b c) d)';
+  const at = doc.indexOf('c');
+  assert.strictEqual(runChord(clojure, 'KeyI alt', doc, at).head, doc.indexOf(') d') + 1);
+  assert.strictEqual(runChord(clojure, 'KeyI alt+ctrl', doc, at).head, doc.indexOf('(b'));
+});
+
+test('in prose the structural pair is swallowed, and in a .txt it is not bound at all', () => {
+  // Two different silences, and the difference matters. In a markdown document
+  // the chord is the scheme's — there is simply no list here — so it is bound to
+  // a no-op and install() stops the key; nothing underneath can give it a second
+  // meaning. A text file has no structure anywhere in it, so the chord is not
+  // the scheme's at all and passes through to the app.
+  const prose = 'just some prose here';
+  for (const chord of STRUCTURAL) {
+    assert.strictEqual(runChord(markdown, chord, prose, 5).head, undefined,
+                       `${chord} moved the caret in prose`);
+    assert.ok(!(chord in text), `${chord} should not be in a text file's table`);
+    assert.ok(!(chord in source), `${chord} should not be in a source file's table`);
+    assert.ok(!(chord in input), `${chord} should not be in a one-line field's table`);
+  }
+});
+
+// What a kill removed: the range it dispatched as a change, as [from, to].
+function runKill(table, chord, doc, pos, to) {
+  called.length = 0;
+  const view = fakeView(doc, pos);
+  if (to != null) { view.state.selection.main.to = to; view.state.selection.main.head = to; }
+  table[chord](view);
+  const spec = view.dispatched[0];
+  return {delegated: called[0],
+          removed: spec && spec.changes
+            ? doc.slice(spec.changes.from, spec.changes.to) : undefined};
+}
+
+test('option+delete kills the form to the left', () => {
+  // backward-kill-sexp. The spec names it that, and it removes exactly what
+  // option+j moves over — the same motion, the same bounds.
+  const doc = '(a (b c) d)';
+  assert.strictEqual(runKill(clojure, 'Backspace alt', doc, doc.indexOf(' d')).removed, '(b c)',
+                     'the list to the left, whole');
+  assert.strictEqual(runKill(clojure, 'Backspace alt', doc, doc.length - 1).removed, 'd',
+                     '...and an atom is a form too');
+});
+
+test('...and it removes exactly what option+j would have moved over', () => {
+  // One motion, two chords: a kill that disagreed with the movement it mirrors
+  // would be a second definition of where a form begins.
+  const doc = '(defn alpha [x]\n  (inc x))\n';
+  const at = doc.indexOf('x))') + 1;
+  const {removed} = runKill(clojure, 'Backspace alt', doc, at);
+  assert.strictEqual(doc.slice(runChord(clojure, 'KeyJ alt', doc, at).head, at), removed);
+});
+
+test('a selection is deleted as it stands, kill or no kill', () => {
+  // What any delete key does. A kill that reached past a selection the user made
+  // on purpose would be the one place this scheme surprises somebody.
+  const doc = '(a (b c) d)';
+  assert.strictEqual(runKill(clojure, 'Backspace alt', doc, doc.indexOf('(b'), doc.indexOf(' d')).removed,
+                     '(b c)');
+});
+
+test('in a fence markdown kills a form; in prose it is the group to the left', () => {
+  const fenced = '# a note\n\n```clojure\n(a (b c) d)\n```\n';
+  assert.strictEqual(runKill(markdown, 'Backspace alt', fenced, fenced.indexOf(' d')).removed,
+                     '(b c)', 'inside the fence, a form');
+  const prose = 'just some prose here';
+  const {delegated, removed} = runKill(markdown, 'Backspace alt', prose, 9);
+  assert.strictEqual(delegated, 'deleteGroupBackward', 'outside it, what the key always did');
+  assert.strictEqual(removed, undefined, 'and markdown did not remove anything itself');
+  // ...which is the very command a text file binds, with nothing wrapped round it.
+  assert.strictEqual(text['Backspace alt'], cmds.deleteGroupBackward);
+  assert.strictEqual(source['Backspace alt'], cmds.deleteGroupBackward);
+  assert.strictEqual(input['Backspace alt'], cmds.deleteGroupBackward);
 });
 
 test('a string full of parentheses is a string, and the motions know it', () => {

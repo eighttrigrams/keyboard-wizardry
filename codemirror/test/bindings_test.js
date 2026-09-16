@@ -1,4 +1,4 @@
-// The layout: 47 chords, and which command each one is.
+// The layout: 50 chords, and which command each one is.
 //
 //   npm test
 //
@@ -69,8 +69,11 @@ test('every chord is bound to something callable', () => {
   }
 });
 
-test('the table is 47 chords, and no more', () => {
-  assert.strictEqual(Object.keys(table).length, 47);
+test('the table is 50 chords, and no more', () => {
+  // 48 that every document mode has, and the two leftward structural ones —
+  // ctrl+option+i and ctrl+option+k — which markdown holds because a markdown
+  // document can contain a ```clojure fence.
+  assert.strictEqual(Object.keys(table).length, 50);
 });
 
 test('modifiers are spelled in the order chord() produces', () => {
