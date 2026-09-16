@@ -49,6 +49,15 @@ test('source: .env, as an extension rather than a name', () => {
   assert.strictEqual(modeFor('deploy/production.env'), SOURCE);
 });
 
+test('source: the dotenv family is a prefix — the variant goes after the extension', () => {
+  for (const path of ['.env.example', '.env.local', 'app/.env.sanlam']) {
+    assert.strictEqual(modeFor(path), SOURCE, path);
+  }
+  // ...and a file merely mentioning env is not one.
+  assert.strictEqual(modeFor('env.example'), null);
+  assert.strictEqual(modeFor('preview.envx'), null);
+});
+
 test('source: the dot-rc wildcard', () => {
   // Any dotfile whose name ends in rc — the spec’s ".*rc" — so the ones nobody
   // has thought of yet are in too.

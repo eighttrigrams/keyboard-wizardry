@@ -48,6 +48,15 @@ const NAMES = {
   '.dockerignore': SOURCE
 };
 
+// The dotenv family is a prefix rather than a name: `.env` itself answers to
+// the `env` extension above, and `.env.example`, `.env.local`, `.env.sanlam`
+// are the same kind of file under the convention's own naming — the variant
+// goes *after* the extension, which is why no extension rule can catch them.
+// A file merely mentioning env (`env.example`, `preview.envx`) is not one.
+function dotEnv(name) {
+  return name.startsWith('.env.');
+}
+
 // **The dot-rc files are a wildcard, and that is the spec's word.** `.envrc` is
 // literally a shell script that direnv sources, `.zshrc` and `.bashrc` are the
 // shells' own; the pattern is any dotfile whose name ends in `rc`, so the ones
@@ -73,7 +82,7 @@ export function modeFor(path) {
   name = name.slice(name.lastIndexOf('/') + 1).toLowerCase();
   while (name.endsWith('.template')) name = name.slice(0, -'.template'.length);
   if (Object.hasOwn(NAMES, name)) return NAMES[name];
-  if (dotRc(name)) return SOURCE;
+  if (dotRc(name) || dotEnv(name)) return SOURCE;
   const dot = name.lastIndexOf('.');
   const ext = dot === -1 ? '' : name.slice(dot + 1);
   return Object.hasOwn(EXTENSIONS, ext) ? EXTENSIONS[ext] : null;

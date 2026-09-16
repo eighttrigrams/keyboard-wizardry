@@ -13,7 +13,7 @@
     - *.sh
     - .bashrc, .zshrc, .*rc
     - .gitignore
-    - .env
+    - .env, also .env.* (.env.example, .env.local, …)
     - *.py
     - Makefile
     - *.toml
