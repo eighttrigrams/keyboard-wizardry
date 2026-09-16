@@ -223,11 +223,15 @@ export function backwardDownSexp(text, pos, from, to) {
 //   (a b c| )            ->  (|a b c )
 //   (comment (a b c|))   ->  (comment (|a b c))
 //
-// The innermost list wins, which is the one the caret is actually in. Pressed
-// again from the place it just landed, the motion climbs: standing just inside
-// a list, the next press is just inside the list around *that*, and at the
-// outermost one it steps over the delimiter itself, which is where you want to
-// be to kill or select the whole form. Nothing to climb to and it stays.
+// The innermost list wins, which is the one the caret is actually in. **Pressed
+// again it stays**, which the spec says in as many words: "if already at the
+// beginning of the SEXP, stay there (don't jump out of it)". So this pair is
+// the one place in the scheme where a second press is deliberately a no-op —
+// everywhere else the rule is that pressing again gets you somewhere further.
+// The reason is that the form you are in is a *place*, not a step: climbing out
+// of it on the second press would take the caret somewhere you never asked to
+// be, and the way out of a form is the chord for going out of a form
+// (ctrl+option+i).
 //
 // **Not the block motion.** In a file laid out with a blank line between
 // top-level forms the two agree about where a top-level form starts, and
@@ -239,16 +243,12 @@ export function formStart(text, pos, from, to) {
   const at = bounded(pos, from, to);
   const open = backwardUpSexp(text, at, from, to);
   if (open === at) return pos;                  // nothing encloses the caret
-  if (open + 1 < at) return open + 1;           // just inside the list it is in
-  const above = backwardUpSexp(text, open, from, to);
-  return above === open ? open : above + 1;     // already there: one list out
+  return open + 1 < at ? open + 1 : pos;        // just inside it, or stay
 }
 
 export function formEnd(text, pos, from, to) {
   const at = bounded(pos, from, to);
   const close = forwardUpSexp(text, at, from, to);
   if (close === at) return pos;
-  if (close - 1 > at) return close - 1;
-  const above = forwardUpSexp(text, close, from, to);
-  return above === close ? close : above - 1;
+  return close - 1 > at ? close - 1 : pos;
 }

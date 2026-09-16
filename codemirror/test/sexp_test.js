@@ -65,15 +65,14 @@ test('form: a complex form is stepped over, not stopped inside', () => {
   formFwd('((abc)| (cde) (efg))', '((abc) (cde) (efg)|)');
 });
 
-test('form: pressed again, it climbs one list outwards', () => {
-  formBack('(comment (|a b c))', '(|comment (a b c))');
-  formFwd('(comment (a b c|))', '(comment (a b c)|)');
-});
-
-test('form: at the outermost list it steps over the delimiter itself', () => {
-  // Where you want to be to kill or select the whole form.
-  formBack('(|a b c)', '|(a b c)');
-  formFwd('(a b c|)', '(a b c)|');
+test('form: pressed again it stays, and does not jump out of the form', () => {
+  // The spec's own words. The one place in the scheme where a second press is
+  // deliberately a no-op: the form you are in is a place, not a step, and the
+  // way out of a form is the chord for going out of a form.
+  same(formStart, '(comment (|a b c))');
+  same(formEnd, '(comment (a b c|))');
+  same(formStart, '(|a b c)');
+  same(formEnd, '(a b c|)');
 });
 
 test('form: nothing encloses the caret, so nothing moves', () => {

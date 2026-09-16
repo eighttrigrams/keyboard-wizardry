@@ -113,7 +113,7 @@ const MARKDOWN_ONLY = [
   'KeyJ alt', 'KeyL alt', 'KeyI alt', 'KeyK alt',   // by form inside a fence
   'KeyJ ctrl', 'KeyL ctrl',                         // by block, not by line
   'KeyJ ctrl+shift', 'KeyL ctrl+shift',             // ...selecting
-  'Backspace alt'                                   // kill a form inside a fence
+  'Backspace alt', 'Backspace ctrl'                 // the two kills, inside a fence
 ];
 
 // The two chords a document with no structure in it does not have at all —
@@ -470,12 +470,18 @@ test('the file is the fence: inside a ```clojure block, markdown does what cloju
   const fenced = '# a note\n\n```clojure\n' + body + '```\n\nafter\n';
   const offset = fenced.indexOf(body);
   for (const chord of ['KeyJ alt', 'KeyL alt', 'KeyI alt', 'KeyK alt',
-                       'KeyJ ctrl', 'KeyL ctrl', ...STRUCTURAL]) {
+                       'KeyJ ctrl', 'KeyL ctrl', 'Backspace alt', 'Backspace ctrl',
+                       ...STRUCTURAL]) {
     for (let pos = 0; pos < body.length; pos++) {
       const inFile = runChord(clojure, chord, body, pos).head;
       const inFence = runChord(markdown, chord, fenced, offset + pos).head;
-      assert.strictEqual(inFence, inFile + offset,
-                         `${chord} at ${pos} differs between the file and the fence`);
+      // The two kills are in this loop as well, and a kill with nothing to
+      // remove dispatches nothing at all — where a motion always dispatches,
+      // even when it lands where it started. So "neither did anything" is an
+      // agreement and has to be read as one.
+      const where = `${chord} at ${pos} differs between the file and the fence`;
+      if (inFile === undefined) assert.strictEqual(inFence, undefined, where);
+      else assert.strictEqual(inFence, inFile + offset, where);
     }
   }
 });
@@ -510,16 +516,16 @@ test('...it steps over a complex form rather than stopping inside it', () => {
                      '...and forward, past both of them to just inside the close');
 });
 
-test('...and pressed again it climbs one list outwards', () => {
-  // Standing where it just put you, the next press is the list around that one.
-  // A chord that did nothing the second time would be a chord that stopped
-  // working at the one place it is most natural to press again.
+test('...and pressed again it stays put', () => {
+  // "if already at the beginning of the SEXP, stay there (don't jump out of
+  // it)" — the spec's words, and the one chord here that deliberately does
+  // nothing the second time.
   const doc = '(comment (a b c))';
   const walked = [];
   let pos = doc.indexOf('b');
   for (let i = 0; i < 3; i++) { pos = runChord(clojure, 'KeyJ ctrl', doc, pos).head; walked.push(pos); }
-  assert.deepStrictEqual(walked, [doc.indexOf('(a') + 1, 1, 0],
-                         'just inside the inner list, then the outer, then over its delimiter');
+  const inner = doc.indexOf('(a') + 1;
+  assert.deepStrictEqual(walked, [inner, inner, inner], 'just inside the inner list, and there it stays');
 });
 
 test('the ctrl pair moves nowhere where there is no form to be in', () => {
@@ -628,6 +634,28 @@ test('a selection is deleted as it stands, kill or no kill', () => {
   const doc = '(a (b c) d)';
   assert.strictEqual(runKill(clojure, 'Backspace alt', doc, doc.indexOf('(b'), doc.indexOf(' d')).removed,
                      '(b c)');
+});
+
+test('ctrl+delete kills back to the start of the form', () => {
+  // The kill that mirrors ctrl+j, as option+delete mirrors option+j: it removes
+  // exactly the text that chord walks over.
+  const doc = '(comment (a b c))';
+  const at = doc.indexOf('c)') + 1;
+  assert.strictEqual(runKill(clojure, 'Backspace ctrl', doc, at).removed, 'a b c');
+  assert.strictEqual(doc.slice(runChord(clojure, 'KeyJ ctrl', doc, at).head, at),
+                     runKill(clojure, 'Backspace ctrl', doc, at).removed,
+                     'the kill and the motion agree, by construction');
+  // Inside a ```clojure fence, the same; in prose, the start of the line.
+  const fenced = '# a note\n\n```clojure\n(comment (a b c))\n```\n';
+  assert.strictEqual(runKill(markdown, 'Backspace ctrl', fenced, fenced.indexOf('c)') + 1).removed,
+                     'a b c');
+  assert.strictEqual(runKill(markdown, 'Backspace ctrl', 'just some prose here', 9).delegated,
+                     'deleteToLineStart');
+  // ...which is what every other mode binds, unwrapped — and it is the line
+  // their own ctrl+j goes to, so the pairing holds there too.
+  assert.strictEqual(text['Backspace ctrl'], cmds.deleteToLineStart);
+  assert.strictEqual(source['Backspace ctrl'], cmds.deleteToLineStart);
+  assert.strictEqual(input['Backspace ctrl'], cmds.deleteToLineStart);
 });
 
 test('in a fence markdown kills a form; in prose it is the group to the left', () => {

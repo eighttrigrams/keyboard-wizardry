@@ -119,9 +119,14 @@ test('and nothing else was dropped', () => {
 test('char motion, deleting, clipboard and undo are identical to document mode', () => {
   // Identity, not equivalence: these must be the very same commands, because the
   // whole claim of "one layout, two documents" rests on them not being reimplemented.
+  // The two backspace chords are not in here, and cannot be: in the document
+  // layout they are wrappers that ask for a ```clojure fence first — killing a
+  // form inside one, and doing exactly what a field does outside one. A
+  // one-line field cannot hold a fence, so it holds the plain commands. Their
+  // *fallbacks* are what must match, and the modes test checks that.
   const SHARED = ['KeyJ meta', 'KeyL meta', 'KeyJ meta+shift', 'KeyL meta+shift',
                   'KeyJ alt+shift', 'KeyL alt+shift',
-                  'Equal alt', 'Equal meta', 'Backspace ctrl', 'Equal ctrl', 'Equal ctrl+meta',
+                  'Equal alt', 'Equal meta', 'Equal ctrl', 'Equal ctrl+meta',
                   'KeyA alt', 'Backquote alt', 'Backquote shift',
                   'KeyC alt', 'KeyV alt', 'KeyX alt'];
   for (const chord of SHARED) {

@@ -144,6 +144,6 @@ ctrl+l   → its end
 the innermost enclosing SEXP is the one that counts
   (comment (a b c|))      →   (comment (|a b c))
 
-pressed again, it climbs one SEXP outwards
-  (comment (|a b c))      →   (|comment (a b c))
+pressed again it stays — it does not jump out of the SEXP
+  (comment (|a b c))      →   (comment (|a b c))
 ```

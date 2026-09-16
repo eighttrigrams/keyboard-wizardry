@@ -281,6 +281,12 @@ const sexpDownBack = motion(overTheFile(backwardDownSexp));
 // same motion as option+j, removed rather than walked.
 const killFormBack = deleteTo(overTheFile(backwardSexp));
 
+// ctrl+delete in a Clojure file: from the caret to the beginning of the form it
+// is in. The kill that mirrors ctrl+j, as option+delete mirrors option+j — and
+// the same mirroring the other modes already have, where ctrl+j is the start of
+// the line and ctrl+delete deletes to it.
+const killToFormStart = deleteTo(overTheFile(formStart));
+
 // The ctrl pair in a Clojure file: the two ends of the form the caret is in,
 // just inside its delimiters. It steps over whatever lies between — a nested
 // list is stepped over whole, exactly as it is by option+j — because what
@@ -479,7 +485,12 @@ export function markdownBindings(commands) {
     // Kill the form to the left, inside a fence; the group to the left outside
     // one, which is what sharedBindings already binds and what the key did
     // before it was in any table at all.
-    'Backspace alt': sexpAwareDelete(backwardSexp, commands.deleteGroupBackward)
+    'Backspace alt': sexpAwareDelete(backwardSexp, commands.deleteGroupBackward),
+
+    // And inside a fence, ctrl+delete kills back to the start of the form —
+    // what this mode's ctrl+j now does in there. Outside one it is the start of
+    // the line, as everywhere else.
+    'Backspace ctrl': sexpAwareDelete(formStart, commands.deleteToLineStart)
   });
 }
 
@@ -542,10 +553,10 @@ export const shellBindings = sourceBindings;
 //                     here, so the ask is gone and the bounds are 0..length.
 //                     The senses stay Calva's, as they are in a fence.
 //   the ctrl pair     the two ends of the form the caret is *in*, just inside
-//                     its delimiters — (a b c|) to (|a b c) — with the
-//                     innermost list winning and a second press climbing one
-//                     list outwards. It steps over whatever lies between, a
-//                     nested list included, because what decides the
+//                     its delimiters — (a b c|) to (|a b c) — the innermost
+//                     list winning, and staying put when pressed again rather
+//                     than jumping out of the form. It steps over whatever lies
+//                     between, a nested list included, because what decides the
 //                     destination is the form the caret sits in and nothing
 //                     smaller. See formStart and formEnd in sexp.js.
 //
@@ -579,7 +590,13 @@ export function clojureBindings(commands) {
 
     // backward-kill-sexp, over the whole file: exactly what option+j moves
     // over, removed instead of walked.
-    'Backspace alt': killFormBack
+    'Backspace alt': killFormBack,
+
+    // ...and the same again one modifier up: what ctrl+j moves over, removed.
+    // In every other mode this chord deletes to the start of the line, which is
+    // where that mode's ctrl+j goes — so the pairing is the rule here, not an
+    // exception to it.
+    'Backspace ctrl': killToFormStart
   });
 }
 

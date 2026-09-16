@@ -206,15 +206,22 @@ Both halves follow from the one fact, that the document *is* Clojure:
   a complex form is stepped over, not stopped inside
            ((abc) (cde) |(efg)) →  (|(abc) (cde) (efg))
 
-  pressed again, it climbs one list outwards
-           (comment (|a b c))   →  (|comment (a b c))
+  pressed again it stays — it does not jump out
+           (comment (|a b c))   →  (comment (|a b c))
   ```
 
   What decides the destination is the form the caret sits in and nothing
   smaller, which is why a nested list between here and there is stepped over
-  whole — exactly as `option+j` steps over it. At the outermost list a further
-  press steps over the delimiter itself, which is where you want to be to kill
-  or select the whole form; with nothing enclosing the caret at all, it stays.
+  whole — exactly as `option+j` steps over it.
+
+  **Pressed again it is a no-op, and that is the one place in the scheme where
+  that is right.** Everywhere else the rule is that a second press gets you
+  somewhere further — `ctrl+j` in a text file steps on to the line above rather
+  than jamming. Here the spec says the opposite in as many words ("if already at
+  the beginning of the SEXP, stay there (don't jump out of it)"), because the
+  form you are in is a *place* rather than a step: climbing out on the second
+  press would put the caret somewhere you never asked to be, and the way out of
+  a form is the chord for going out of a form, `ctrl+option+i`.
 
 So the line motions move one modifier over: `cmd+j` / `cmd+l` are still the
 character, `option+j` / `option+l` are now the form. The one thing to be told is
@@ -286,6 +293,7 @@ bounds — see *`'clojure'`: the file is the fence*.
 | `ctrl+option+i` | out of this list, leftwards | — |
 | `ctrl+j` / `ctrl+l` | the two ends of the form the caret is in | the block, or the line in a shell-like fence |
 | `option+delete` | kill the form to the left | the group to the left |
+| `ctrl+delete` | kill back to the beginning of the form | back to the start of the line |
 
 **The last two are the only chords a text file does not have at all**, and the
 dash is the difference between two silences. In prose they are *swallowed* — the
