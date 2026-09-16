@@ -214,3 +214,41 @@ export function backwardDownSexp(text, pos, from, to) {
   }
   return pos;
 }
+
+// --- the two ends of the form you are standing in ----------------------------
+//
+// ctrl+j and ctrl+l in a Clojure document: the beginning and the end of the
+// *enclosing* list, meaning just inside its delimiters —
+//
+//   (a b c| )            ->  (|a b c )
+//   (comment (a b c|))   ->  (comment (|a b c))
+//
+// The innermost list wins, which is the one the caret is actually in. Pressed
+// again from the place it just landed, the motion climbs: standing just inside
+// a list, the next press is just inside the list around *that*, and at the
+// outermost one it steps over the delimiter itself, which is where you want to
+// be to kill or select the whole form. Nothing to climb to and it stays.
+//
+// **Not the block motion.** In a file laid out with a blank line between
+// top-level forms the two agree about where a top-level form starts, and
+// nowhere else: the block motion cannot see a list at all, so from inside a
+// nested form it left the form entirely. The block motion is markdown's, and a
+// .clj is not a markdown document that happens to be code.
+
+export function formStart(text, pos, from, to) {
+  const at = bounded(pos, from, to);
+  const open = backwardUpSexp(text, at, from, to);
+  if (open === at) return pos;                  // nothing encloses the caret
+  if (open + 1 < at) return open + 1;           // just inside the list it is in
+  const above = backwardUpSexp(text, open, from, to);
+  return above === open ? open : above + 1;     // already there: one list out
+}
+
+export function formEnd(text, pos, from, to) {
+  const at = bounded(pos, from, to);
+  const close = forwardUpSexp(text, at, from, to);
+  if (close === at) return pos;
+  if (close - 1 > at) return close - 1;
+  const above = forwardUpSexp(text, close, from, to);
+  return above === close ? close : above - 1;
+}

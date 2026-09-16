@@ -50,7 +50,7 @@ nothing to open or move or indent one.
 |---|---|---|---|---|---|
 | `option+j` / `option+l` | word, or form inside a Clojure fence | word, plainly | word, plainly | form, always | word, plainly |
 | `option+i` / `option+k` | line, or in and out of a form | line | line | in and out of a form | swallowed |
-| `ctrl+j` / `ctrl+l` | block start / end, or the line inside a shell-like fence | line start / end, then the neighbouring line | `ctrl+j` stops at the indent first; `ctrl+l` as text | block start / end — which here is the top-level form | line start / end, with no neighbouring line to reach |
+| `ctrl+j` / `ctrl+l` | block start / end; the form inside a Clojure fence, the line inside a shell-like one | line start / end, then the neighbouring line | `ctrl+j` stops at the indent first; `ctrl+l` as text | the two ends of the form the caret is in | line start / end, with no neighbouring line to reach |
 | `cmd+i` / `cmd+k` | up and down | up and down | up and down | up and down | swallowed |
 | lines, paging, scrolling | ✓ | ✓ | ✓ | ✓ | — |
 
@@ -81,7 +81,7 @@ mean there what it means in a file of that kind. Markdown mode knows two:
 
 | fence | what changes | why |
 |---|---|---|
-| ```` ```clojure ```` (also `clj`, `cljs`, `cljc`, `edn`) | `option+j/l/i/k` move by form | there is reader syntax to move over |
+| ```` ```clojure ```` (also `clj`, `cljs`, `cljc`, `edn`) | `option+j/l/i/k` move by form, `ctrl+j` / `ctrl+l` are the ends of the form, `ctrl+option+i/k` and `option+delete` come alive | there is reader syntax to move over |
 | ```` ```sh ```` (also `bash`, `zsh`, `ksh`, `fish`, `shell`, `console`, `conf`, `env`, `gitignore`, `dockerignore`) | `ctrl+j` / `ctrl+l` are source mode's line motions, indent stage included | a code block has no blank line in it, so "the end of this block" is the far side of the whole listing |
 
 Everything else — ```` ```js ````, ```` ```python ````, an unlabelled fence —
@@ -193,22 +193,41 @@ Both halves follow from the one fact, that the document *is* Clojure:
   are `0..length`. A test walks every offset of a Clojure body and asserts that
   the file and the same text inside a fence land in the same place, chord for
   chord.
-- **the ctrl pair** is the *block*, which in Clojure is the top-level form.
-  Markdown's is shell-fence-aware and a `.clj` has no fence, so what is left is
-  the block motion itself — and that works out because a Clojure file is written
-  with a blank line between top-level forms, which is exactly what `motions.js`
-  calls a block boundary.
+- **the ctrl pair** is the two ends of the form the caret is **in**, just inside
+  its delimiters:
+
+  ```
+  ctrl+j   (a b c| )            →  (|a b c )
+  ctrl+l   (| a b c)            →  ( a b c|)
+
+  the innermost list is the one you are in
+           (comment (a b c|))   →  (comment (|a b c))
+
+  a complex form is stepped over, not stopped inside
+           ((abc) (cde) |(efg)) →  (|(abc) (cde) (efg))
+
+  pressed again, it climbs one list outwards
+           (comment (|a b c))   →  (|comment (a b c))
+  ```
+
+  What decides the destination is the form the caret sits in and nothing
+  smaller, which is why a nested list between here and there is stepped over
+  whole — exactly as `option+j` steps over it. At the outermost list a further
+  press steps over the delimiter itself, which is where you want to be to kill
+  or select the whole form; with nothing enclosing the caret at all, it stays.
 
 So the line motions move one modifier over: `cmd+j` / `cmd+l` are still the
 character, `option+j` / `option+l` are now the form. The one thing to be told is
 that `ctrl+j` is no longer the start of the *line* — coming from a `.txt` that is
 the difference you feel.
 
-Two known softnesses, both harmless. A Clojure line ending in two spaces reads as
-markdown's hard break, so `ctrl+l` goes to the next line rather than past the
-form — trailing whitespace, in other words. And two top-level forms with no blank
-line between them are one block, which is the honest reading of a file laid out
-that way: the motion is told where the blank lines are and nothing else.
+**This pair used to be the block motion**, markdown's own, on the argument that
+a Clojure file is written with a blank line between top-level forms. That is a
+different thing and the difference showed: from inside a nested form the block
+motion left the form entirely, because it cannot see a list at all. It also
+carried two softnesses that are now simply gone — a Clojure line ending in two
+spaces read as a markdown hard break, and two top-level forms with no blank line
+between them were one block.
 
 Nothing that *edits* structure is bound. `option+jkli` move; slurp, barf, drag
 and kill are not here, in a `.clj` any more than in a fence.
@@ -265,6 +284,7 @@ bounds — see *`'clojure'`: the file is the fence*.
 | `option+i` | out of this list, rightwards | line up |
 | `ctrl+option+k` | into the previous list, at its right edge | — |
 | `ctrl+option+i` | out of this list, leftwards | — |
+| `ctrl+j` / `ctrl+l` | the two ends of the form the caret is in | the block, or the line in a shell-like fence |
 | `option+delete` | kill the form to the left | the group to the left |
 
 **The last two are the only chords a text file does not have at all**, and the

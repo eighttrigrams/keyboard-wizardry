@@ -19,7 +19,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert';
 import {forwardSexp, backwardSexp, forwardDownSexp, forwardUpSexp,
-        backwardUpSexp, backwardDownSexp} from '../src/sexp.js';
+        backwardUpSexp, backwardDownSexp, formStart, formEnd} from '../src/sexp.js';
 
 function unmark(marked) {
   const pos = marked.indexOf('|');
@@ -42,6 +42,50 @@ const up = (a, b) => run(forwardUpSexp, a, b);
 const upBack = (a, b) => run(backwardUpSexp, a, b);
 const downBack = (a, b) => run(backwardDownSexp, a, b);
 const same = (fn, at) => run(fn, at, at);
+const formBack = (a, b) => run(formStart, a, b);
+const formFwd = (a, b) => run(formEnd, a, b);
+
+/* ---- formStart and formEnd, ctrl+j and ctrl+l --------------------------- */
+//
+// The two ends of the form the caret is standing in, just inside its
+// delimiters. The spec's own examples come first.
+
+test('form: the ends of the list the caret is in', () => {
+  formBack('(a b c| )', '(|a b c )');
+  formFwd('(| a b c)', '( a b c|)');
+});
+
+test('form: the innermost list wins', () => {
+  formBack('(comment (a b c|))', '(comment (|a b c))');
+  formFwd('(comment (|a b c))', '(comment (a b c|))');
+});
+
+test('form: a complex form is stepped over, not stopped inside', () => {
+  formBack('((abc) (cde) |(efg))', '(|(abc) (cde) (efg))');
+  formFwd('((abc)| (cde) (efg))', '((abc) (cde) (efg)|)');
+});
+
+test('form: pressed again, it climbs one list outwards', () => {
+  formBack('(comment (|a b c))', '(|comment (a b c))');
+  formFwd('(comment (a b c|))', '(comment (a b c)|)');
+});
+
+test('form: at the outermost list it steps over the delimiter itself', () => {
+  // Where you want to be to kill or select the whole form.
+  formBack('(|a b c)', '|(a b c)');
+  formFwd('(a b c|)', '(a b c)|');
+});
+
+test('form: nothing encloses the caret, so nothing moves', () => {
+  same(formStart, '(a)\n|\n(b)');
+  same(formEnd, '(a)\n|\n(b)');
+});
+
+test('form: a delimiter in a string is not a delimiter', () => {
+  // formStart and formEnd are built on the same classified scan the rest is.
+  formBack('(a "((" b|)', '(|a "((" b)');
+  formFwd('(|a "))" b)', '(a "))" b|)');
+});
 
 /* ---- forwardSexp, alt+l ------------------------------------------------- */
 

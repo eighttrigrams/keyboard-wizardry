@@ -125,7 +125,7 @@ ctrl+l   inside the last block → the end of the document
 - option+l moves one SEXP rightwards
 - option+k moves down, to the beginning of the next SEXP
 - ctrl+j inside a SEXP, moves to its beginning
-- ctrl+k inside a SEXP, moves to its end
+- ctrl+l inside a SEXP, moves to its end
 - option+backspace delete last SEXP
 
 ```
@@ -138,6 +138,12 @@ option+k   → down, into the next SEXP
 ctrl+j   → the beginning of the enclosing SEXP
   ((abc) (cde) | (efg))   →   (|(abc) (cde) (efg))
 
-ctrl+k   → its end
+ctrl+l   → its end
   ((abc) (cde) | (efg))   →   ((abc) (cde) (efg)|)
+
+the innermost enclosing SEXP is the one that counts
+  (comment (a b c|))      →   (comment (|a b c))
+
+pressed again, it climbs one SEXP outwards
+  (comment (|a b c))      →   (|comment (a b c))
 ```

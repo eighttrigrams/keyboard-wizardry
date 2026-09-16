@@ -82,7 +82,7 @@ import {sentenceStart, sentenceEnd,
         indentOrLineStartOrPrevEnd} from './motions.js';
 import {clojureFenceAt, shellFenceAt} from './fences.js';
 import {forwardSexp, backwardSexp, forwardDownSexp, forwardUpSexp,
-        backwardUpSexp, backwardDownSexp} from './sexp.js';
+        backwardUpSexp, backwardDownSexp, formStart, formEnd} from './sexp.js';
 import {copySelection, pasteAtSelection, cutSelection,
         newLineBelow, newLineAbove,
         scrollDown, scrollUp, cursorViewportUp, cursorViewportDown,
@@ -212,6 +212,18 @@ export function sexpAware(motion, fallback) {
   };
 }
 
+// The same for a ```clojure fence, which the ctrl pair now asks about first:
+// inside one, the ends of the form the caret is in, exactly as in a .clj. A
+// fence is a document of another kind inside this one, and the whole of what
+// the library claims about Clojure in markdown is that it behaves there as it
+// does in a file.
+export function inClojureFence(codeward, proseward) {
+  return function (text, pos) {
+    const fence = clojureFenceAt(text, pos);
+    return fence ? codeward(text, pos, fence.from, fence.to) : proseward(text, pos);
+  };
+}
+
 // The ctrl pair, once markdown has a second language it understands inside a
 // fence. Composed rather than wrapped: this returns a *pure* motion, still
 // (text, pos) -> pos, so motion() and selectTo() put it on the keys exactly as
@@ -269,24 +281,32 @@ const sexpDownBack = motion(overTheFile(backwardDownSexp));
 // same motion as option+j, removed rather than walked.
 const killFormBack = deleteTo(overTheFile(backwardSexp));
 
-// The block pair, unwrapped. Markdown's asks about a shell-like fence first and
-// falls back to these; a Clojure file has no fence to ask about, so these are
-// what is left — the same two pure motions, on the same keys, reached without a
-// scan that can only answer no.
-const blockBack = motion(sentenceStart);
-const blockForward = motion(sentenceEnd);
-const selectBlockBack = selectTo(sentenceStart);
-const selectBlockForward = selectTo(sentenceEnd);
+// The ctrl pair in a Clojure file: the two ends of the form the caret is in,
+// just inside its delimiters. It steps over whatever lies between — a nested
+// list is stepped over whole, exactly as it is by option+j — because what
+// decides the destination is the form the caret sits in and nothing smaller.
+const formBack = motion(overTheFile(formStart));
+const formForward = motion(overTheFile(formEnd));
+const selectFormBack = selectTo(overTheFile(formStart));
+const selectFormForward = selectTo(overTheFile(formEnd));
 
 // Inside a shell-like fence the backward motion is *source mode's*, indent
 // stage and all — a fence is a document of another kind inside this one, and
 // the chord should mean there what it means in a file of that kind. When source
 // mode's ctrl+j grew its indent stage, the fence had to grow it in the same
 // commit or the claim would have quietly become false.
-const proseBack = motion(inShellFence(indentOrLineStartOrPrevEnd, sentenceStart));
-const proseForward = motion(inShellFence(lineEndOrNextStart, sentenceEnd));
-const selectProseBack = selectTo(inShellFence(indentOrLineStartOrPrevEnd, sentenceStart));
-const selectProseForward = selectTo(inShellFence(lineEndOrNextStart, sentenceEnd));
+// Markdown's ctrl pair, which asks two questions before it is the block motion:
+// am I in a ```clojure fence — then the ends of the form, as a .clj gives them —
+// and am I in a shell-like one, then the ends of the line. Only outside both is
+// it markdown's own block motion. The order is the specific before the general;
+// the two fences cannot both be true of one caret.
+const ctrlBack = inClojureFence(formStart, inShellFence(indentOrLineStartOrPrevEnd, sentenceStart));
+const ctrlForward = inClojureFence(formEnd, inShellFence(lineEndOrNextStart, sentenceEnd));
+
+const proseBack = motion(ctrlBack);
+const proseForward = motion(ctrlForward);
+const selectProseBack = selectTo(ctrlBack);
+const selectProseForward = selectTo(ctrlForward);
 
 // A chord that is bound to nothing happening. Not the same as an unbound chord:
 // install() preventDefaults and stops anything it finds in the table, so this
@@ -436,12 +456,12 @@ export function markdownBindings(commands) {
     // above ended in two spaces, and the block otherwise — and their shifted
     // pair selects as far as they move.
     //
-    // Except inside a shell-like fence, where they are the line motions a shell
-    // script gets, confined to the block. Same idea as the option four one line
-    // up: a fence is a document of another kind inside this one, and the chord
-    // should mean there what it means in a file of that kind. The block motions
-    // are actively wrong in a code block — no blank lines in it, so "the end of
-    // this block" is the far side of the whole listing.
+    // Except inside a fence, where they are what a file of that kind gives
+    // them: the ends of the *form* in a ```clojure block, the ends of the
+    // *line* in a shell-like one, both confined to the block. Same idea as the
+    // option four one line up. The block motions are actively wrong in a code
+    // block — no blank lines in it, so "the end of this block" is the far side
+    // of the whole listing.
     'KeyJ ctrl': proseBack,
     'KeyL ctrl': proseForward,
     'KeyJ ctrl+shift': selectProseBack,
@@ -521,27 +541,24 @@ export const shellBindings = sourceBindings;
 //                     fall back to word and line outside. There is no outside
 //                     here, so the ask is gone and the bounds are 0..length.
 //                     The senses stay Calva's, as they are in a fence.
-//   the ctrl pair     the *block*, which in a Clojure file is the top-level
-//                     form. Markdown's is fence-aware — a shell-like block gets
-//                     the line motions, because in a listing "the end of this
-//                     block" is the far side of the whole thing — and a .clj has
-//                     no fence to find, so what is left is the block motion
-//                     itself. That works out because a Clojure file is written
-//                     with a blank line between top-level forms, which is
-//                     exactly what motions.js calls a block boundary.
+//   the ctrl pair     the two ends of the form the caret is *in*, just inside
+//                     its delimiters — (a b c|) to (|a b c) — with the
+//                     innermost list winning and a second press climbing one
+//                     list outwards. It steps over whatever lies between, a
+//                     nested list included, because what decides the
+//                     destination is the form the caret sits in and nothing
+//                     smaller. See formStart and formEnd in sexp.js.
 //
 // The line motions are still there, one modifier away: cmd+j and cmd+l are the
 // character, alt+j and alt+l are now the form. What is *not* here is a line
 // motion on the ctrl pair, which is the one thing a reader who was in a .txt a
 // moment ago has to be told.
 //
-// Two known softnesses, both of which degrade to something harmless rather than
-// to something wrong. A Clojure line that happens to end in two spaces reads as
-// markdown's hard break, so ctrl+l goes to the next line rather than past the
-// form — trailing whitespace, in other words, and the file is worse for other
-// reasons. And a top-level form written without a blank line after it is one
-// block with its neighbour, which is the honest reading of a file laid out that
-// way: the motion is told where the blank lines are and nothing else.
+// **The ctrl pair used to be the block motion**, markdown's own, on the
+// argument that a Clojure file is written with a blank line between top-level
+// forms. It is not the same thing and the difference showed: from inside a
+// nested form the block motion left the form entirely, because it cannot see a
+// list at all. The spec asks for the form, so the form it is.
 export function clojureBindings(commands) {
   return Object.assign(multiLineBindings(commands), {
     'KeyJ alt': sexpBack,
@@ -549,10 +566,10 @@ export function clojureBindings(commands) {
     'KeyI alt': sexpUp,
     'KeyK alt': sexpDown,
 
-    'KeyJ ctrl': blockBack,
-    'KeyL ctrl': blockForward,
-    'KeyJ ctrl+shift': selectBlockBack,
-    'KeyL ctrl+shift': selectBlockForward,
+    'KeyJ ctrl': formBack,
+    'KeyL ctrl': formForward,
+    'KeyJ ctrl+shift': selectFormBack,
+    'KeyL ctrl+shift': selectFormForward,
 
     // The leftward structural pair, over the whole file — the file being the
     // fence. In markdown these two ask for the block first; here there is

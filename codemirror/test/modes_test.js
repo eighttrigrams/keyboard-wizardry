@@ -461,14 +461,16 @@ test('the file is the fence: inside a ```clojure block, markdown does what cloju
   // same four with the bounds already known. So on the same code, at the same
   // offset, they must land in the same place.
   //
-  // The ctrl pair is deliberately not compared. Markdown's asks about a
-  // *shell-like* fence and a ```clojure block is not one, so in there it is
-  // still the block motion over the whole document — which is markdown being
-  // markdown, not a disagreement about Clojure.
+  // The ctrl pair is in here too now. It used to be left out, because markdown's
+  // asked only about a *shell-like* fence and so kept the block motion inside a
+  // ```clojure one — which was the one place the claim was not true. It asks
+  // about a Clojure fence first now, so the file and the fence agree on every
+  // chord that has anything to do with Clojure.
   const body = '(defn alpha [x]\n  (inc x))\n\n(defn beta [y]\n  (dec y))\n';
   const fenced = '# a note\n\n```clojure\n' + body + '```\n\nafter\n';
   const offset = fenced.indexOf(body);
-  for (const chord of ['KeyJ alt', 'KeyL alt', 'KeyI alt', 'KeyK alt', ...STRUCTURAL]) {
+  for (const chord of ['KeyJ alt', 'KeyL alt', 'KeyI alt', 'KeyK alt',
+                       'KeyJ ctrl', 'KeyL ctrl', ...STRUCTURAL]) {
     for (let pos = 0; pos < body.length; pos++) {
       const inFile = runChord(clojure, chord, body, pos).head;
       const inFence = runChord(markdown, chord, fenced, offset + pos).head;
@@ -478,20 +480,53 @@ test('the file is the fence: inside a ```clojure block, markdown does what cloju
   }
 });
 
-test('the ctrl pair is the top-level form', () => {
-  // Which is markdown's block motion, unwrapped: a run of lines bounded by a
-  // blank line, and that is how a Clojure file is laid out. The caret inside the
-  // body of the second defn.
-  const doc = '(defn alpha [x]\n  (inc x))\n\n(defn beta [y]\n  (dec y))\n';
-  const at = doc.indexOf('dec') + 1;
-  assert.strictEqual(runChord(clojure, 'KeyJ ctrl', doc, at).head, doc.indexOf('(defn beta'),
-                     'back to the head of the form it is in');
-  assert.strictEqual(runChord(text, 'KeyJ ctrl', doc, at).head, doc.indexOf('  (dec'),
-                     '...where a text file goes to the start of the line');
-  const forward = doc.indexOf('inc') + 1;
-  assert.strictEqual(runChord(clojure, 'KeyL ctrl', doc, forward).head,
-                     runChord(markdown, 'KeyL ctrl', doc, forward).head,
-                     'forward, it is markdown mode exactly — there is no shell fence to find');
+test('the ctrl pair is the two ends of the form the caret is in', () => {
+  // Just inside the delimiters, and the innermost list wins — the form you are
+  // standing in is what counts.
+  const one = '(a b c )';
+  assert.strictEqual(runChord(clojure, 'KeyJ ctrl', one, one.indexOf(' )')).head, 1,
+                     '(a b c| ) -> (|a b c )');
+  const nested = '(comment (a b c))';
+  const inner = nested.indexOf('c)') + 1;        // the c of the inner list, not of `comment`
+  assert.strictEqual(runChord(clojure, 'KeyJ ctrl', nested, inner).head, nested.indexOf('(a') + 1,
+                     '(comment (a b c|)) -> (comment (|a b c))');
+  assert.strictEqual(runChord(clojure, 'KeyL ctrl', nested, nested.indexOf('a')).head,
+                     inner, '...and forward, to just inside the closing one');
+  // ...where a text file is still looking at lines.
+  const doc = '(defn alpha [x]\n  (inc x))\n';
+  assert.strictEqual(runChord(text, 'KeyJ ctrl', doc, doc.indexOf('inc') + 1).head,
+                     doc.indexOf('  (inc'), 'a text file goes to the start of the line');
+});
+
+test('...it steps over a complex form rather than stopping inside it', () => {
+  // What decides the destination is the form the caret sits in and nothing
+  // smaller: the lists in between are stepped over whole, exactly as option+j
+  // steps over them.
+  const doc = '((abc) (cde) (efg))';
+  assert.strictEqual(runChord(clojure, 'KeyJ ctrl', doc, doc.indexOf('(efg')).head, 1,
+                     '((abc) (cde) |(efg)) -> (|(abc) (cde) (efg))');
+  assert.strictEqual(runChord(clojure, 'KeyL ctrl', doc, doc.indexOf('(cde')).head,
+                     doc.lastIndexOf(')'),
+                     '...and forward, past both of them to just inside the close');
+});
+
+test('...and pressed again it climbs one list outwards', () => {
+  // Standing where it just put you, the next press is the list around that one.
+  // A chord that did nothing the second time would be a chord that stopped
+  // working at the one place it is most natural to press again.
+  const doc = '(comment (a b c))';
+  const walked = [];
+  let pos = doc.indexOf('b');
+  for (let i = 0; i < 3; i++) { pos = runChord(clojure, 'KeyJ ctrl', doc, pos).head; walked.push(pos); }
+  assert.deepStrictEqual(walked, [doc.indexOf('(a') + 1, 1, 0],
+                         'just inside the inner list, then the outer, then over its delimiter');
+});
+
+test('the ctrl pair moves nowhere where there is no form to be in', () => {
+  // At the top level of a file, between forms, nothing encloses the caret.
+  const doc = '(a)\n\n(b)\n';
+  assert.strictEqual(runChord(clojure, 'KeyJ ctrl', doc, 4).head, 4);
+  assert.strictEqual(runChord(clojure, 'KeyL ctrl', doc, 4).head, 4);
 });
 
 test('and shift+ctrl selects as far as the ctrl pair moves', () => {
