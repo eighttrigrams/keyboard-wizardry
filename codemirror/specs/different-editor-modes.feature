@@ -131,8 +131,27 @@ Feature: The different editor modes of the ijkl-editor
       | protocol.cljc | clojure |
       | deps.edn      | clojure |
 
+    Examples: JSON
+      | file                   | mode |
+      | package.json           | json |
+      | .vscode/settings.jsonc | json |
+
   Scenario: A caller that names no mode gets markdown, as it always did
     Given an editor mounted without a mode
     Then it behaves exactly as it did before modes existed
     # Most consumers name no mode. Modes arriving must not be something that
     # happens to them.
+
+  Scenario: In a JSON file option+delete takes the value and leaves its key
+    Given a json file holding
+      """
+      {"abc": "def"}
+      """
+    And the caret just after "def"
+    When I press option+delete
+    Then the file holds
+      """
+      {"abc": }
+      """
+    # The colon is whitespace to JSON's reader, as the comma is to Clojure's,
+    # so a key and its value are two forms — as they are in a Clojure map.

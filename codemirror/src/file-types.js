@@ -9,6 +9,7 @@
 //
 //   modeFor('notes.md')          'markdown'
 //   modeFor('src/core.clj')      'clojure'
+//   modeFor('package.json')      'json'
 //   modeFor('deploy.sh')         'source'
 //   modeFor('docs/photo.png')    null — no layout; do not mount this scheme
 //
@@ -24,7 +25,7 @@
 // **And 'input' is not in here**, deliberately: a one-line field is a shape of
 // *widget*, not a kind of file, and no path answers to it.
 
-import {MARKDOWN, TEXT, SOURCE, CLOJURE} from './bindings.js';
+import {MARKDOWN, TEXT, SOURCE, CLOJURE, JSON_MODE} from './bindings.js';
 
 // The extensions, each to its mode. `env` is in here as an extension rather
 // than `.env` as a name, so `production.env` is the same kind of file `.env`
@@ -33,6 +34,7 @@ const EXTENSIONS = {
   md: MARKDOWN, markdown: MARKDOWN,
   txt: TEXT, text: TEXT,
   clj: CLOJURE, cljs: CLOJURE, cljc: CLOJURE, edn: CLOJURE,
+  json: JSON_MODE, jsonc: JSON_MODE,
   sh: SOURCE, bash: SOURCE, zsh: SOURCE, conf: SOURCE, env: SOURCE,
   py: SOURCE, toml: SOURCE, yaml: SOURCE, yml: SOURCE, js: SOURCE
 };
@@ -68,8 +70,8 @@ function dotRc(name) {
   return name.startsWith('.') && name.endsWith('rc');
 }
 
-// The mode whose layout this path gets — 'markdown', 'text', 'source' or
-// 'clojure' — or null for a file the scheme has no layout for, which is nearly
+// The mode whose layout this path gets — 'markdown', 'text', 'source',
+// 'clojure' or 'json' — or null for a file the scheme has no layout for, which is nearly
 // everything and deliberately so.
 //
 // The last path segment decides, lower-cased: a MAKEFILE is a Makefile, and a

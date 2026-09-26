@@ -3,8 +3,10 @@
 //   install(view, commands, opts)   put a layout on a mounted EditorView
 //   uninstall = install(...)        take it back off
 //   bindings(commands, opts)        the layout itself, to read or extend
-//   MARKDOWN / TEXT / SOURCE / CLOJURE / INPUT
-//                                  the modes, spelled rather than typed
+//   MARKDOWN / TEXT / SOURCE / CLOJURE / JSON_MODE / INPUT
+//                                  the modes, spelled rather than typed —
+//                                  JSON_MODE because an export named JSON
+//                                  would shadow the global
 //   modeFor(path)                  which mode a file gets, by its name — the
 //                                  file-types spec as code, or null for a file
 //                                  the scheme has no layout for
@@ -21,11 +23,12 @@
 //   fromTextarea(ta, cm)           replace a form's <textarea> with an editor on it
 //   fromTextareas(root, cm)        the same for every marked textarea under root
 //
-// Five modes, because a title field is not a markdown document and neither is a
+// Six modes, because a title field is not a markdown document and neither is a
 // shell script or a namespace of Clojure. `install(view, commands)` is the
 // markdown layout, as it always was — every caller that passes no mode is
-// untouched by modes existing — and `{mode: 'text'}`, `{mode: 'shell'}`,
-// `{mode: 'clojure'}` and `{mode: 'input'}` are the other four. Pair the last
+// untouched by modes existing — and `{mode: 'text'}`, `{mode: 'source'}`,
+// `{mode: 'clojure'}`, `{mode: 'json'}` and `{mode: 'input'}` are the other
+// five. Pair the last
 // with `singleLine(cm)`: the layout says what the keys do, singleLine says what
 // the document may be, and a field wants both.
 //
@@ -40,15 +43,15 @@
 
 export {install, bindings,
         markdownBindings, textBindings, sourceBindings, shellBindings,
-        clojureBindings, inputBindings, documentBindings,
+        clojureBindings, jsonBindings, inputBindings, documentBindings,
         chord, motion, selectTo, deleteTo, sexpAware, sexpAwareDelete,
         inShellFence, swallow,
-        MARKDOWN, TEXT, SOURCE, SHELL, CLOJURE, INPUT, DOCUMENT} from './bindings.js';
+        MARKDOWN, TEXT, SOURCE, SHELL, CLOJURE, JSON_MODE, INPUT, DOCUMENT} from './bindings.js';
 export {modeFor} from './file-types.js';
 export {singleLine, noNewlines, oneLine} from './single-line.js';
 export {fenceAt, clojureFenceAt, shellFenceAt} from './fences.js';
 export {forwardSexp, backwardSexp, forwardDownSexp, forwardUpSexp,
-        backwardUpSexp, backwardDownSexp} from './sexp.js';
+        backwardUpSexp, backwardDownSexp, clojureSyntax, jsonSyntax} from './sexp.js';
 export {sentenceStart, sentenceEnd,
         lineStartOrPrevEnd, lineEndOrNextStart,
         indentOrLineStartOrPrevEnd} from './motions.js';

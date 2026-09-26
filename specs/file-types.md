@@ -9,6 +9,9 @@
     - *.cljs
     - *.cljc
     - *.edn
+- JSON
+    - *.json
+    - *.jsonc
 - Source code files (non lisp, uses indendation to some degree)
     - *.sh
     - .bashrc, .zshrc, .*rc

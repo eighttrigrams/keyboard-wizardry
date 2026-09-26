@@ -1,4 +1,4 @@
-// The IJKL scheme, as CodeMirror 6 bindings. One table per *mode*, and four
+// The IJKL scheme, as CodeMirror 6 bindings. One table per *mode*, and six
 // modes.
 //
 // It used to be two tables — blog's eight motions and tracker's 47 — which
@@ -9,7 +9,7 @@
 // disagreed the newer behaviour won.
 //
 // The tables here are not that argument coming back — that argument was about
-// what a chord means in *one* kind of document. These are one layout on four
+// what a chord means in *one* kind of document. These are one layout on six
 // kinds:
 //
 //   'markdown'  the default, and what every consumer had before modes existed: a
@@ -35,6 +35,10 @@
 //               overridden, and to the same things, because a .clj is what a
 //               ```clojure block is a piece of — and the two structural chords
 //               apply to the whole file rather than to a fence in it.
+//   'json'      a .json or .jsonc. Clojure mode's table exactly, chord for
+//               chord, on JSON's reader: a value is a form, an object or an
+//               array is a list, and the colon is whitespace beside the comma,
+//               so a key and its value are two forms as they are in a map.
 //   'input'     one line, and only one — a title field, a search box. 32 chords.
 //
 // What a mode drops or changes, it drops or changes because *the document is not
@@ -65,6 +69,7 @@
 //                          no, so the option four move by form over the whole
 //                          file and the ctrl pair is the block motion — which in
 //                          Clojure is the top-level form.
+//       jsonBindings       ...+ the same, on JSON's reader rather than Clojure's.
 //     inputBindings        ...when there is not: one line, and eight chords
 //                          swallowed.
 //
@@ -82,7 +87,8 @@ import {sentenceStart, sentenceEnd,
         indentOrLineStartOrPrevEnd} from './motions.js';
 import {clojureFenceAt, shellFenceAt} from './fences.js';
 import {forwardSexp, backwardSexp, forwardDownSexp, forwardUpSexp,
-        backwardUpSexp, backwardDownSexp, formStart, formEnd} from './sexp.js';
+        backwardUpSexp, backwardDownSexp, formStart, formEnd,
+        clojureSyntax, jsonSyntax} from './sexp.js';
 import {copySelection, pasteAtSelection, cutSelection,
         newLineBelow, newLineAbove,
         scrollDown, scrollUp, cursorViewportUp, cursorViewportDown,
@@ -93,6 +99,11 @@ export const TEXT = 'text';
 export const SOURCE = 'source';
 export const CLOJURE = 'clojure';
 export const INPUT = 'input';
+
+// 'json', under the one name here that cannot be the bare word: an export
+// called JSON shadows the global in any module that imports it, and the first
+// JSON.stringify after that is a TypeError a long way from its cause.
+export const JSON_MODE = 'json';
 
 // The name source mode went by when shell scripts were the only source files
 // here — kept, and kept working, exactly as DOCUMENT is kept below: it is
@@ -264,37 +275,53 @@ const selectSourceLineBack = selectTo(indentOrLineStartOrPrevEnd);
 // the document and this is a pure (text, pos) -> pos like every other motion
 // here — which is what lets motion() and selectTo() put it on the keys with no
 // second mechanism.
-const overTheFile = sexp => (text, pos) => sexp(text, pos, 0, text.length);
+//
+// **Which reader, too**, since there are two: a .clj reads Clojure's syntax and
+// a .json reads JSON's, and the walk over the forms is the same walk. So the
+// twelve chords a file of forms gets are built by one function, once per
+// reader, and clojure mode and json mode are that function's two answers — the
+// same chords to the same motions, which cannot come to differ in anything but
+// the characters.
+function overTheFile(syntax) {
+  const over = sexp => (text, pos) => sexp(text, pos, 0, text.length, syntax);
+  return {
+    // The option four. The senses stay Calva's, as they are in a fence.
+    'KeyJ alt': motion(over(backwardSexp)),
+    'KeyL alt': motion(over(forwardSexp)),
+    'KeyI alt': motion(over(forwardUpSexp)),
+    'KeyK alt': motion(over(forwardDownSexp)),
 
-const sexpBack = motion(overTheFile(backwardSexp));
-const sexpForward = motion(overTheFile(forwardSexp));
-const sexpUp = motion(overTheFile(forwardUpSexp));
-const sexpDown = motion(overTheFile(forwardDownSexp));
+    // The ctrl pair: the two ends of the form the caret is in, just inside its
+    // delimiters. It steps over whatever lies between — a nested list is
+    // stepped over whole, exactly as it is by option+j — because what decides
+    // the destination is the form the caret sits in and nothing smaller.
+    'KeyJ ctrl': motion(over(formStart)),
+    'KeyL ctrl': motion(over(formEnd)),
+    'KeyJ ctrl+shift': selectTo(over(formStart)),
+    'KeyL ctrl+shift': selectTo(over(formEnd)),
 
-// The leftward pair, one modifier up: ctrl+option+i out of this list to the
-// left, ctrl+option+k into the previous one at its right edge. Mirrors of
-// option+i and option+k, and the spec names them in exactly those words.
-const sexpUpBack = motion(overTheFile(backwardUpSexp));
-const sexpDownBack = motion(overTheFile(backwardDownSexp));
+    // The leftward pair, one modifier up: ctrl+option+i out of this list to the
+    // left, ctrl+option+k into the previous one at its right edge. Mirrors of
+    // option+i and option+k, and the spec names them in exactly those words.
+    // In markdown these two ask for the block first; here there is nothing to
+    // ask.
+    'KeyI alt+ctrl': motion(over(backwardUpSexp)),
+    'KeyK alt+ctrl': motion(over(backwardDownSexp)),
 
-// option+delete in a Clojure file: backward-kill-sexp, the same bounds and the
-// same motion as option+j, removed rather than walked.
-const killFormBack = deleteTo(overTheFile(backwardSexp));
+    // option+delete: backward-kill-sexp, the same bounds and the same motion as
+    // option+j, removed rather than walked.
+    'Backspace alt': deleteTo(over(backwardSexp)),
 
-// ctrl+delete in a Clojure file: from the caret to the beginning of the form it
-// is in. The kill that mirrors ctrl+j, as option+delete mirrors option+j — and
-// the same mirroring the other modes already have, where ctrl+j is the start of
-// the line and ctrl+delete deletes to it.
-const killToFormStart = deleteTo(overTheFile(formStart));
+    // ctrl+delete: from the caret to the beginning of the form it is in. The
+    // kill that mirrors ctrl+j, as option+delete mirrors option+j — and the same
+    // mirroring the other modes already have, where ctrl+j is the start of the
+    // line and ctrl+delete deletes to it.
+    'Backspace ctrl': deleteTo(over(formStart))
+  };
+}
 
-// The ctrl pair in a Clojure file: the two ends of the form the caret is in,
-// just inside its delimiters. It steps over whatever lies between — a nested
-// list is stepped over whole, exactly as it is by option+j — because what
-// decides the destination is the form the caret sits in and nothing smaller.
-const formBack = motion(overTheFile(formStart));
-const formForward = motion(overTheFile(formEnd));
-const selectFormBack = selectTo(overTheFile(formStart));
-const selectFormForward = selectTo(overTheFile(formEnd));
+const CLOJURE_FILE = overTheFile(clojureSyntax);
+const JSON_FILE = overTheFile(jsonSyntax);
 
 // Inside a shell-like fence the backward motion is *source mode's*, indent
 // stage and all — a fence is a document of another kind inside this one, and
@@ -571,33 +598,30 @@ export const shellBindings = sourceBindings;
 // nested form the block motion left the form entirely, because it cannot see a
 // list at all. The spec asks for the form, so the form it is.
 export function clojureBindings(commands) {
-  return Object.assign(multiLineBindings(commands), {
-    'KeyJ alt': sexpBack,
-    'KeyL alt': sexpForward,
-    'KeyI alt': sexpUp,
-    'KeyK alt': sexpDown,
+  return Object.assign(multiLineBindings(commands), CLOJURE_FILE);
+}
 
-    'KeyJ ctrl': formBack,
-    'KeyL ctrl': formForward,
-    'KeyJ ctrl+shift': selectFormBack,
-    'KeyL ctrl+shift': selectFormForward,
-
-    // The leftward structural pair, over the whole file — the file being the
-    // fence. In markdown these two ask for the block first; here there is
-    // nothing to ask.
-    'KeyI alt+ctrl': sexpUpBack,
-    'KeyK alt+ctrl': sexpDownBack,
-
-    // backward-kill-sexp, over the whole file: exactly what option+j moves
-    // over, removed instead of walked.
-    'Backspace alt': killFormBack,
-
-    // ...and the same again one modifier up: what ctrl+j moves over, removed.
-    // In every other mode this chord deletes to the start of the line, which is
-    // where that mode's ctrl+j goes — so the pairing is the rule here, not an
-    // exception to it.
-    'Backspace ctrl': killToFormStart
-  });
+// A JSON file — .json, .jsonc.
+//
+// **Clojure mode, on JSON's reader, and nothing else** — the same twelve chords
+// to the same motions, so the hands that know a .clj know this already. What
+// makes that honest rather than approximate is how JSON is read (jsonSyntax in
+// sexp.js): a value is a form, an object or an array is a list, and the colon
+// is whitespace beside the comma. A key and its value are then two forms side
+// by side, which is exactly what they are in a Clojure map —
+//
+//   option+delete  "abc": "def"|         →  "abc": |
+//   option+l       {|"abc": "def"}       →  {"abc"|: "def"}
+//   ctrl+j         {"a": [1, 2|]}        →  {"a": [|1, 2]}
+//
+// — so option+l walks key, value, key, value, and a kill takes a value and
+// leaves its key and colon standing for the next one to be typed.
+//
+// Separate from clojure mode rather than a flag on it, because the file is not
+// Clojure: a `;` is not a comment in JSON, a `#` is not a prefix, and a paren
+// delimits nothing.
+export function jsonBindings(commands) {
+  return Object.assign(multiLineBindings(commands), JSON_FILE);
 }
 
 // One line: a title, a search box, a URL. Pair it with singleLine() from
@@ -649,6 +673,7 @@ const LAYOUTS = {
   [SOURCE]: sourceBindings,
   [SHELL]: sourceBindings,
   [CLOJURE]: clojureBindings,
+  [JSON_MODE]: jsonBindings,
   [INPUT]: inputBindings,
   [DOCUMENT]: markdownBindings
 };
@@ -661,6 +686,7 @@ const LAYOUTS = {
 //   bindings(commands, {mode: 'text'})       a text file
 //   bindings(commands, {mode: 'source'})     a source file — .sh, .py, a Makefile
 //   bindings(commands, {mode: 'clojure'})    a Clojure source file
+//   bindings(commands, {mode: 'json'})       a JSON file
 //   bindings(commands, {mode: 'input'})      a one-line field
 //
 // **Markdown is the default, and that is not only history.** It is what every
@@ -676,7 +702,7 @@ export function bindings(commands, options) {
   // put block motions and fence scanning in a search box and look almost right.
   if (!layout) {
     throw new Error(`unknown editor mode ${JSON.stringify(mode)} — expected one of ` +
-                    [MARKDOWN, TEXT, SOURCE, CLOJURE, INPUT]
+                    [MARKDOWN, TEXT, SOURCE, CLOJURE, JSON_MODE, INPUT]
                       .map(m => JSON.stringify(m)).join(', '));
   }
   return layout(commands);

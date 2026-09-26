@@ -7,7 +7,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert';
 import {modeFor} from '../src/file-types.js';
-import {bindings, MARKDOWN, TEXT, SOURCE, CLOJURE} from '../src/bindings.js';
+import {bindings, MARKDOWN, TEXT, SOURCE, CLOJURE, JSON_MODE} from '../src/bindings.js';
 
 test('markdown', () => {
   assert.strictEqual(modeFor('notes.md'), MARKDOWN);
@@ -25,6 +25,15 @@ test('lisp-like', () => {
   assert.strictEqual(modeFor('ui.cljs'), CLOJURE);
   assert.strictEqual(modeFor('shared.cljc'), CLOJURE);
   assert.strictEqual(modeFor('deps.edn'), CLOJURE);
+});
+
+test('json', () => {
+  assert.strictEqual(modeFor('package.json'), JSON_MODE);
+  assert.strictEqual(modeFor('package-lock.json'), JSON_MODE);
+  assert.strictEqual(modeFor('.vscode/settings.jsonc'), JSON_MODE, 'comments and all');
+  assert.strictEqual(modeFor('DATA.JSON'), JSON_MODE, 'case does not decide');
+  assert.strictEqual(modeFor('schema.json5'), null,
+                     'json5 has unquoted keys and single quotes — a different reader');
 });
 
 test('source: the extensions', () => {
@@ -87,7 +96,7 @@ test('a .template is the filename minus .template', () => {
 });
 
 test('nearly everything gets no layout, and that is the deliberate answer', () => {
-  for (const path of ['photo.png', 'index.html', 'package-lock.json',
+  for (const path of ['photo.png', 'index.html', 'styles.css',
                       'run', 'src', 'core.clj.orig', '']) {
     assert.strictEqual(modeFor(path), null, path || '(empty)');
   }
@@ -99,7 +108,7 @@ test('every answer modeFor gives is a mode bindings() accepts', () => {
   // The point of the mapping living here: it cannot name a layout the library
   // does not have. A stub commands namespace is enough to build the tables.
   const cmds = new Proxy({}, {get: () => () => true});
-  for (const path of ['a.md', 'a.txt', 'a.clj', 'a.sh', 'a.py', 'Makefile']) {
+  for (const path of ['a.md', 'a.txt', 'a.clj', 'a.json', 'a.sh', 'a.py', 'Makefile']) {
     const mode = modeFor(path);
     assert.ok(mode, path);
     assert.doesNotThrow(() => bindings(cmds, {mode}), path);

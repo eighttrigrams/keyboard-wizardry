@@ -1,4 +1,4 @@
-// The five modes, and what makes them five rather than five copies.
+// The six modes, and what makes them six rather than six copies.
 //
 //   npm test
 //
@@ -14,8 +14,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert';
 import {bindings, markdownBindings, documentBindings, textBindings, sourceBindings,
-        shellBindings, clojureBindings, inputBindings,
-        MARKDOWN, TEXT, SOURCE, SHELL, CLOJURE, INPUT, DOCUMENT} from '../src/bindings.js';
+        shellBindings, clojureBindings, jsonBindings, inputBindings,
+        MARKDOWN, TEXT, SOURCE, SHELL, CLOJURE, JSON_MODE, INPUT, DOCUMENT} from '../src/bindings.js';
 
 const called = [];
 
@@ -39,6 +39,7 @@ const text = bindings(cmds, {mode: TEXT});
 const source = bindings(cmds, {mode: SOURCE});
 const shell = bindings(cmds, {mode: SHELL});
 const clojure = bindings(cmds, {mode: CLOJURE});
+const json = bindings(cmds, {mode: JSON_MODE});
 const input = bindings(cmds, {mode: INPUT});
 
 // Enough of an EditorView for a command to run against: markdown's option four
@@ -128,6 +129,7 @@ test('the mode constants are what the strings say', () => {
   assert.strictEqual(SOURCE, 'source');
   assert.strictEqual(SHELL, 'shell');
   assert.strictEqual(CLOJURE, 'clojure');
+  assert.strictEqual(JSON_MODE, 'json');
   assert.strictEqual(INPUT, 'input');
 });
 
@@ -365,7 +367,7 @@ test('no mode introduces a chord markdown does not have', () => {
   // The point of modes is one layout on four documents. A chord that exists only
   // in a .sh is a second layout to learn, which is the thing this avoids.
   for (const [name, table] of [['text', text], ['source', source], ['clojure', clojure],
-                              ['input', input]]) {
+                              ['json', json], ['input', input]]) {
     const extra = Object.keys(table).filter(c => !(c in markdown));
     assert.deepStrictEqual(extra, [], name);
   }
@@ -374,7 +376,8 @@ test('no mode introduces a chord markdown does not have', () => {
 test('modifiers are spelled in the order chord() produces, in every mode', () => {
   const ORDER = ['alt', 'ctrl', 'meta', 'shift'];
   for (const [name, table] of [['markdown', markdown], ['text', text],
-                               ['source', source], ['clojure', clojure], ['input', input]]) {
+                               ['source', source], ['clojure', clojure], ['json', json],
+                               ['input', input]]) {
     for (const chord of Object.keys(table)) {
       const [, mods = ''] = chord.split(' ');
       const held = mods ? mods.split('+') : [];
@@ -386,7 +389,8 @@ test('modifiers are spelled in the order chord() produces, in every mode', () =>
 
 test('every chord in every mode is callable', () => {
   for (const [name, table] of [['markdown', markdown], ['text', text],
-                               ['source', source], ['clojure', clojure], ['input', input]]) {
+                               ['source', source], ['clojure', clojure], ['json', json],
+                               ['input', input]]) {
     for (const [chord, command] of Object.entries(table)) {
       assert.strictEqual(typeof command, 'function', `${name}: ${chord} is not callable`);
     }
@@ -400,7 +404,7 @@ test('the tables share no mutable state', () => {
   const a = textBindings(cmds);
   a['KeyJ meta'] = 'clobbered';
   for (const build of [markdownBindings, textBindings, sourceBindings, clojureBindings,
-                       inputBindings]) {
+                       jsonBindings, inputBindings]) {
     assert.notStrictEqual(build(cmds)['KeyJ meta'], 'clobbered', build.name);
   }
 });
@@ -678,4 +682,89 @@ test('a string full of parentheses is a string, and the motions know it', () => 
   const doc = '(a "((" b)';
   assert.strictEqual(runChord(clojure, 'KeyL alt', doc, doc.indexOf('"')).head,
                      doc.indexOf('"((" ') + 4, 'over the whole string');
+});
+
+// --- json mode --------------------------------------------------------------
+//
+// Clojure mode on JSON's reader. So the first claim is sameness with clojure
+// mode — the same chords, differing from a text file in the same places — and
+// the rest is what JSON's reader changes: the colon is whitespace, so a key and
+// its value are two forms, and `;` and `#` are nothing special.
+
+test('a JSON file has the chords a Clojure file has, all 50', () => {
+  assert.deepStrictEqual(Object.keys(json).sort(), Object.keys(clojure).sort());
+  const differ = Object.keys(text).filter(c => !sameCommand(text[c], json[c]));
+  assert.deepStrictEqual(differ.sort(), [...MARKDOWN_ONLY].sort(),
+                         'the same eight as clojure and markdown, and no ninth');
+});
+
+test('option+delete after a value takes the value and leaves the key standing', () => {
+  // The case that asked for this mode.
+  for (const doc of ['"abc":"def"', '{"abc": "def"}', '{\n  "abc": "def"\n}']) {
+    const at = doc.indexOf('def') + 4;
+    assert.strictEqual(runKill(json, 'Backspace alt', doc, at).removed, '"def"', doc);
+  }
+  // ...and pressed again, the key — with the colon after it, as a comma goes
+  // with the form before it in a Clojure map.
+  const doc = '{"abc": }';
+  const at = doc.indexOf('}');
+  assert.strictEqual(runKill(json, 'Backspace alt', doc, at).removed, '"abc": ');
+});
+
+test('option+l walks key, value, key, value', () => {
+  const doc = '{"a": 1, "b": [true, null], "c": {"d": "e"}}';
+  const stops = [];
+  let pos = 1;
+  for (let i = 0; i < 6; i++) { pos = runChord(json, 'KeyL alt', doc, pos).head; stops.push(pos); }
+  const after = s => doc.indexOf(s) + s.length;
+  assert.deepStrictEqual(stops, [after('"a"'), after('1'), after('"b"'), after('[true, null]'),
+                                 after('"c"'), after('{"d": "e"}')]);
+  // ...and back again by option+j, stopping at each start.
+  assert.strictEqual(runChord(json, 'KeyJ alt', doc, doc.length - 1).head, doc.indexOf('{"d"'));
+  assert.strictEqual(runChord(json, 'KeyJ alt', doc, doc.indexOf('{"d"')).head, doc.indexOf('"c"'));
+});
+
+test('the ctrl pair is the two ends of the object or array the caret is in', () => {
+  const doc = '{"a": [1, 2, 3], "b": 4}';
+  const inArray = doc.indexOf('2');
+  assert.strictEqual(runChord(json, 'KeyJ ctrl', doc, inArray).head, doc.indexOf('1'));
+  assert.strictEqual(runChord(json, 'KeyL ctrl', doc, inArray).head, doc.indexOf(']'));
+  const inObject = doc.indexOf('"b"');
+  assert.strictEqual(runChord(json, 'KeyJ ctrl', doc, inObject).head, 1,
+                     'the array between is stepped over, not stopped in');
+  assert.strictEqual(runChord(json, 'KeyL ctrl', doc, inObject).head, doc.length - 1);
+  // And ctrl+delete removes what ctrl+j walks over.
+  assert.strictEqual(runKill(json, 'Backspace ctrl', doc, doc.indexOf(', 3')).removed, '1, 2');
+});
+
+test('option+k and option+i go into and out of objects and arrays', () => {
+  const doc = '{"a": [1, 2], "b": 3}';
+  assert.strictEqual(runChord(json, 'KeyK alt', doc, doc.indexOf('[')).head, doc.indexOf('1'));
+  assert.strictEqual(runChord(json, 'KeyI alt', doc, doc.indexOf('2')).head, doc.indexOf(']') + 1);
+  assert.strictEqual(runChord(json, 'KeyI alt+ctrl', doc, doc.indexOf('2')).head, doc.indexOf('['));
+});
+
+test('JSON is not read as Clojure', () => {
+  // A ; and a # are ordinary characters in a JSON string and cannot appear
+  // outside one — but a paren can sit in an unquoted value no more than a
+  // semicolon can, so the telling cases are the ones Clojure would misread.
+  // In clojure mode `#` would be a prefix glued to the next form; here the
+  // colon after "a" separates, and a key is its own form.
+  const doc = '{"a":"b","c":"d"}';
+  assert.strictEqual(runChord(json, 'KeyL alt', doc, 1).head, 4, 'the key alone');
+  assert.strictEqual(runChord(clojure, 'KeyL alt', doc, 1).head, 4,
+                     'clojure agrees here — the string ends the atom');
+  assert.strictEqual(runChord(json, 'KeyL alt', doc, 4).head, 8, 'the colon skipped, the value');
+  assert.strictEqual(runChord(clojure, 'KeyL alt', doc, 4).head, 5,
+                     'where clojure takes the colon for a form of its own');
+});
+
+test('a JSONC comment is not a form, and a slash in a string is not a comment', () => {
+  const doc = '{\n  // the port\n  "port": 80, /* no, 443 */ "url": "http://x"\n}';
+  assert.strictEqual(runChord(json, 'KeyL alt', doc, 1).head, doc.indexOf(': 80'),
+                     'over the comment, onto the key');
+  assert.strictEqual(runChord(json, 'KeyL alt', doc, doc.indexOf(', /*')).head,
+                     doc.indexOf(': "http'), 'over the block comment too');
+  assert.strictEqual(runChord(json, 'KeyL ctrl', doc, doc.indexOf('"url"')).head,
+                     doc.indexOf('}', doc.indexOf('"url"')), 'the // in the URL is inside a string');
 });

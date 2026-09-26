@@ -31,6 +31,14 @@ Currently the following modes are supported
         - a Clojure file has a blank line between top-level forms, so a block
           is a top-level form
     - no structural editing (slurp, barf, drag, kill), only motion
+6. JSON - for JSON files
+    - *.json, *.jsonc
+    - separate from Clojure, but the same keys: Clojure's bindings on JSON
+    - a value is a form, an object or an array is a list, and the colon is
+      whitespace beside the comma — so a key and its value are two forms, as
+      in a Clojure map
+        - "abc":"def"| and option + delete gives "abc":|
+    - comments are JSONC's, // and /* */
 
 Implementation note: Try to make it such that shared behaviour is 
 modeled by inheritance. I.e. every editor supports the cmd+ijkl

@@ -1,6 +1,8 @@
-// Structural movement over Clojure forms. Pure functions of
-// (text, pos, from, to) -> pos, where from/to are the bounds movement may not
-// leave — in practice the body of a ```clojure fence, from fences.js.
+// Structural movement over Clojure forms — and over JSON values, which are
+// forms to a reader that files its characters differently (see jsonSyntax).
+// Pure functions of (text, pos, from, to[, syntax]) -> pos, where from/to are
+// the bounds movement may not leave — in practice the body of a ```clojure
+// fence, from fences.js, or a whole file.
 //
 // The names and senses are Calva's, because Daniel's VSCode keybindings bind
 // Calva's paredit and it is the same hands using both. Calva's own code is not
@@ -21,20 +23,66 @@
 
 const CODE = 0, STRING = 1, COMMENT = 2, CHARLIT = 3;
 
-const WS = ' \t\r\n\f,';        // comma is whitespace in Clojure
-const OPEN = '([{';
-const CLOSE = ')]}';
-const PREFIX = "'`~@^#";        // reader syntax that belongs to the form after it
+// **Two readers, one set of motions.** What a form is differs between Clojure
+// and JSON only in which characters are which — the walking over them is the
+// same walk — so the motions below take the reader as a last argument, and a
+// caller that names none gets Clojure's, which is what every caller had before
+// there was a second.
+//
+//   ws        what separates forms. Comma is whitespace in Clojure.
+//   open      the opening delimiters, and close their partners.
+//   prefix    reader syntax that belongs to the form after it.
+//   comment   whether a comment starts at text[i]. `blockComment` says
+//             whether a `/*` one runs to `*/` rather than to the end of the line.
+//   charLits  whether a backslash outside a string starts a literal — \x,
+//             \newline — or is just a character.
+export const clojureSyntax = {
+  ws: ' \t\r\n\f,',
+  open: '([{',
+  close: ')]}',
+  prefix: "'`~@^#",
+  comment: (text, i) => text[i] === ';',
+  charLits: true
+};
+
+// JSON as the same reader with its own characters. **The colon is whitespace**,
+// beside the comma, and that is the whole trick: `"abc": "def"` is then two
+// forms side by side, which is exactly what `{"abc" "def"}` is in a Clojure map
+// — so option+l steps from key to value, and option+delete after `"def"` takes
+// the value and leaves `"abc":` standing. Only square and curly brackets
+// delimit; a paren in JSON is nothing, and outside a string it cannot appear.
+//
+// Comments are JSONC's, `//` and `/* */`. Strict JSON has none, and in strict
+// JSON a slash can only appear inside a string — so reading them costs a valid
+// file nothing, and it is what a VSCode settings.json, a tsconfig.json or a
+// .jsonc needs to be read at all rather than read wrongly.
+export const jsonSyntax = {
+  ws: ' \t\r\n\f,:',
+  open: '[{',
+  close: ']}',
+  prefix: '',
+  comment: (text, i) => text[i] === '/' && (text[i + 1] === '/' || text[i + 1] === '*'),
+  blockComment: true,
+  charLits: false
+};
 
 // One pass over the bounds, classifying every character. Cheap enough to do per
 // keystroke: a fenced block is small, and correctness here is what the motions
 // stand on.
-function classify(text, from, to) {
+function classify(text, from, to, syntax) {
   const mask = new Uint8Array(Math.max(0, to - from));
   let i = from;
   while (i < to) {
     const c = text[i];
-    if (c === ';') {
+    const opener = syntax.comment(text, i);
+    if (opener && syntax.blockComment && text[i + 1] === '*') {
+      let j = i + 2;                            // past the opener, so /*/ is not closed
+      while (j < to && !(text[j] === '*' && text[j + 1] === '/')) j++;
+      const end = Math.min(to, j + 2);          // an unclosed one runs to the bounds
+      while (i < end) mask[i++ - from] = COMMENT;
+      continue;
+    }
+    if (opener) {
       while (i < to && text[i] !== '\n') mask[i++ - from] = COMMENT;
       continue;
     }
@@ -52,7 +100,7 @@ function classify(text, from, to) {
       }
       continue;
     }
-    if (c === '\\') {                           // \x, \newline, \space
+    if (c === '\\' && syntax.charLits) {       // \x, \newline, \space
       mask[i++ - from] = CHARLIT;
       if (i < to) mask[i++ - from] = CHARLIT;
       while (i < to && /[A-Za-z0-9-]/.test(text[i])) mask[i++ - from] = CHARLIT;
@@ -64,8 +112,9 @@ function classify(text, from, to) {
 }
 
 // A scanner bound to one set of bounds, so the motions below read as prose.
-function scanner(text, from, to) {
-  const mask = classify(text, from, to);
+function scanner(text, from, to, syntax) {
+  const {ws: WS, open: OPEN, close: CLOSE, prefix: PREFIX} = syntax;
+  const mask = classify(text, from, to, syntax);
   const kind = i => mask[i - from];
   const code = i => i >= from && i < to && mask[i - from] === CODE;
   const isWs = i => code(i) && WS.includes(text[i]);
@@ -107,7 +156,8 @@ function scanner(text, from, to) {
   };
 
   // One past the atom starting at i. A string or a character literal is an atom
-  // whole, whatever it has inside it.
+  // whole, whatever it has inside it. An atom ends at a comment without asking
+  // which reader's comment it is: a comment character is never code.
   const atomForward = i => {
     const k = kind(i);
     if (k === STRING || k === CHARLIT) {
@@ -115,7 +165,7 @@ function scanner(text, from, to) {
       return i;
     }
     while (i < to && code(i) && !WS.includes(text[i])
-           && !OPEN.includes(text[i]) && !CLOSE.includes(text[i]) && text[i] !== ';') i++;
+           && !OPEN.includes(text[i]) && !CLOSE.includes(text[i])) i++;
     return i;
   };
 
@@ -129,7 +179,7 @@ function scanner(text, from, to) {
     }
     let j = i;
     while (j > from && code(j - 1) && !WS.includes(text[j - 1])
-           && !OPEN.includes(text[j - 1]) && !CLOSE.includes(text[j - 1]) && text[j - 1] !== ';') j--;
+           && !OPEN.includes(text[j - 1]) && !CLOSE.includes(text[j - 1])) j--;
     return j;
   };
 
@@ -144,9 +194,9 @@ function bounded(pos, from, to) {
 
 // alt+l — over the next form. Stops at the end of the list it is in rather than
 // climbing out of it; that is forwardUpSexp's job.
-export function forwardSexp(text, pos, from, to) {
+export function forwardSexp(text, pos, from, to, syntax = clojureSyntax) {
   const at = bounded(pos, from, to);
-  const s = scanner(text, from, to);
+  const s = scanner(text, from, to, syntax);
   let i = s.skipForward(at);
   if (i >= to || s.isClose(i)) return pos;
   while (i < to && s.isPrefix(i)) i++;          // the prefix goes with its form
@@ -155,9 +205,9 @@ export function forwardSexp(text, pos, from, to) {
 }
 
 // alt+j — over the previous form, and likewise stops at the start of its list.
-export function backwardSexp(text, pos, from, to) {
+export function backwardSexp(text, pos, from, to, syntax = clojureSyntax) {
   const at = bounded(pos, from, to);
-  const s = scanner(text, from, to);
+  const s = scanner(text, from, to, syntax);
   const i = s.skipBackward(at);
   if (i <= from || s.isOpen(i - 1)) return pos;
   let start = s.isClose(i - 1) ? s.matchBackward(i) : s.atomBackward(i);
@@ -167,9 +217,9 @@ export function backwardSexp(text, pos, from, to) {
 
 // alt+k — into the next list. A closing delimiter first means there is no list
 // left in this one, and it stays rather than climbing out to find one elsewhere.
-export function forwardDownSexp(text, pos, from, to) {
+export function forwardDownSexp(text, pos, from, to, syntax = clojureSyntax) {
   const at = bounded(pos, from, to);
-  const s = scanner(text, from, to);
+  const s = scanner(text, from, to, syntax);
   for (let i = at; i < to; i++) {
     if (s.isOpen(i)) return i + 1;
     if (s.isClose(i)) return pos;
@@ -179,9 +229,9 @@ export function forwardDownSexp(text, pos, from, to) {
 
 // alt+i — out of this list, to the right of it. Lists met on the way are stepped
 // over, not entered.
-export function forwardUpSexp(text, pos, from, to) {
+export function forwardUpSexp(text, pos, from, to, syntax = clojureSyntax) {
   const at = bounded(pos, from, to);
-  const s = scanner(text, from, to);
+  const s = scanner(text, from, to, syntax);
   let i = at;
   while (i < to) {
     if (s.isOpen(i)) { i = s.matchForward(i); continue; }
@@ -192,9 +242,9 @@ export function forwardUpSexp(text, pos, from, to) {
 }
 
 // Out of this list, to the left of it.
-export function backwardUpSexp(text, pos, from, to) {
+export function backwardUpSexp(text, pos, from, to, syntax = clojureSyntax) {
   const at = bounded(pos, from, to);
-  const s = scanner(text, from, to);
+  const s = scanner(text, from, to, syntax);
   let j = at;
   while (j > from) {
     if (s.isClose(j - 1)) { j = s.matchBackward(j); continue; }
@@ -205,9 +255,9 @@ export function backwardUpSexp(text, pos, from, to) {
 }
 
 // Into the previous list, at its right edge — the mirror of alt+k.
-export function backwardDownSexp(text, pos, from, to) {
+export function backwardDownSexp(text, pos, from, to, syntax = clojureSyntax) {
   const at = bounded(pos, from, to);
-  const s = scanner(text, from, to);
+  const s = scanner(text, from, to, syntax);
   for (let j = at; j > from; j--) {
     if (s.isClose(j - 1)) return j - 1;
     if (s.isOpen(j - 1)) return pos;
@@ -239,16 +289,16 @@ export function backwardDownSexp(text, pos, from, to) {
 // nested form it left the form entirely. The block motion is markdown's, and a
 // .clj is not a markdown document that happens to be code.
 
-export function formStart(text, pos, from, to) {
+export function formStart(text, pos, from, to, syntax = clojureSyntax) {
   const at = bounded(pos, from, to);
-  const open = backwardUpSexp(text, at, from, to);
+  const open = backwardUpSexp(text, at, from, to, syntax);
   if (open === at) return pos;                  // nothing encloses the caret
   return open + 1 < at ? open + 1 : pos;        // just inside it, or stay
 }
 
-export function formEnd(text, pos, from, to) {
+export function formEnd(text, pos, from, to, syntax = clojureSyntax) {
   const at = bounded(pos, from, to);
-  const close = forwardUpSexp(text, at, from, to);
+  const close = forwardUpSexp(text, at, from, to, syntax);
   if (close === at) return pos;
   return close - 1 > at ? close - 1 : pos;
 }

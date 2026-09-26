@@ -19,7 +19,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert';
 import {forwardSexp, backwardSexp, forwardDownSexp, forwardUpSexp,
-        backwardUpSexp, backwardDownSexp, formStart, formEnd} from '../src/sexp.js';
+        backwardUpSexp, backwardDownSexp, formStart, formEnd,
+        jsonSyntax} from '../src/sexp.js';
 
 function unmark(marked) {
   const pos = marked.indexOf('|');
@@ -239,4 +240,38 @@ test('an unbalanced form does not run away or hang', () => {
   fwd('|(a b', '(a b|');
   same(forwardUpSexp, '(a |b');
   same(backwardSexp, '(|a');
+});
+
+/* ---- JSON's reader ------------------------------------------------------- */
+//
+// The same motions with jsonSyntax as the last argument. The mode-level claims
+// are in modes_test.js; these are the reader's edges.
+
+const inJson = fn => (text, pos, from, to) => fn(text, pos, from, to, jsonSyntax);
+const jfwd = (a, b) => run(inJson(forwardSexp), a, b);
+const jback = (a, b) => run(inJson(backwardSexp), a, b);
+
+test('json: the colon and the comma are whitespace', () => {
+  jfwd('{|"a": 1}', '{"a"|: 1}');
+  jfwd('{"a"|: 1}', '{"a": 1|}');
+  jback('["x", "y"|]', '["x", |"y"]');
+  jback('["x",|"y"]', '[|"x","y"]');
+});
+
+test('json: a # or a ; is an ordinary character, not a prefix or a comment', () => {
+  // Neither can appear outside a string in real JSON; what matters is that
+  // reading one does not swallow the rest of the line as Clojure would.
+  jfwd('[|#a, 1]', '[#a|, 1]');
+  jfwd('[|a;b, 1]', '[a;b|, 1]');
+});
+
+test('json: a block comment closes at the first */, and /*/ is not one', () => {
+  jfwd('[|/* x/*/ 1]', '[/* x/*/ 1|]');
+  jfwd('[|/*/ 2 */ 1]', '[/*/ 2 */ 1|]');
+  // Unclosed, it runs to the bounds, and there is nothing left to move over.
+  same(inJson(forwardSexp), '[|/* 1, 2');
+});
+
+test('json: an escaped quote does not end a string', () => {
+  jfwd('[|"a\\"]", 1]', '["a\\"]"|, 1]');
 });

@@ -8,8 +8,8 @@ another editor.
 editing* section of the top-level README together with the *Markdown editing*
 one: the motions and their selecting variants, the delete and line operations,
 page and document navigation, viewport centring, and a hand-rolled clipboard.
-50 chords on a markdown document and on a Clojure source file, 48 of those on a
-text file or a source file, 32 on a one-line field. See *Five modes*.
+50 chords on a markdown document, a Clojure source file and a JSON file, 48 of
+those on a text file or a source file, 32 on a one-line field. See *Six modes*.
 
 It was two sets for a while, because tracker had `ctrl+j` / `ctrl+l` as line start
 and end while blog had them as the markdown sentence motions. That turned out to
@@ -24,9 +24,9 @@ layout. rhizome and treina had tables of their own, word for word the same 47
 chords; they were deleted rather than merged, since there was nothing in them
 this does not do.)
 
-## Five modes
+## Six modes
 
-One layout on five shapes of document, which is not the same thing as five
+One layout on six shapes of document, which is not the same thing as six
 layouts:
 
 ```js
@@ -34,6 +34,7 @@ install(view, commands)                     // 'markdown' — the default, 50 ch
 install(view, commands, {mode: 'text'})     // 'text'     — a .txt, 48 of them
 install(view, commands, {mode: 'source'})   // 'source'   — a .sh/.py/Makefile: text + the indent stage
 install(view, commands, {mode: 'clojure'})  // 'clojure'  — a .clj, the same 50
+install(view, commands, {mode: 'json'})     // 'json'     — a .json, clojure's 50 on JSON's reader
 install(view, commands, {mode: 'input'})    // 'input'    — one line, 32 chords
 ```
 
@@ -46,13 +47,13 @@ never because a chord was reconsidered. There is no block in a `.txt`, so there
 is nothing for a block motion to move between; no second line in a field, so
 nothing to open or move or indent one.
 
-| | markdown | text | source | clojure | input |
-|---|---|---|---|---|---|
-| `option+j` / `option+l` | word, or form inside a Clojure fence | word, plainly | word, plainly | form, always | word, plainly |
-| `option+i` / `option+k` | line, or in and out of a form | line | line | in and out of a form | swallowed |
-| `ctrl+j` / `ctrl+l` | block start / end; the form inside a Clojure fence, the line inside a shell-like one | line start / end, then the neighbouring line | `ctrl+j` stops at the indent first; `ctrl+l` as text | the two ends of the form the caret is in | line start / end, with no neighbouring line to reach |
-| `cmd+i` / `cmd+k` | up and down | up and down | up and down | up and down | swallowed |
-| lines, paging, scrolling | ✓ | ✓ | ✓ | ✓ | — |
+| | markdown | text | source | clojure | json | input |
+|---|---|---|---|---|---|---|
+| `option+j` / `option+l` | word, or form inside a Clojure fence | word, plainly | word, plainly | form, always | value, always — a key is one too | word, plainly |
+| `option+i` / `option+k` | line, or in and out of a form | line | line | in and out of a form | in and out of an object or array | swallowed |
+| `ctrl+j` / `ctrl+l` | block start / end; the form inside a Clojure fence, the line inside a shell-like one | line start / end, then the neighbouring line | `ctrl+j` stops at the indent first; `ctrl+l` as text | the two ends of the form the caret is in | the two ends of the object or array the caret is in | line start / end, with no neighbouring line to reach |
+| `cmd+i` / `cmd+k` | up and down | up and down | up and down | up and down | up and down | swallowed |
+| lines, paging, scrolling | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 
 Eight chords separate markdown from text, and the other thirty-nine are the same
 command in both — by identity, and a test says so chord by chord. `ctrl+j` and
@@ -104,6 +105,7 @@ sharedBindings          char motions, deleting, clipboard, undo
     markdownBindings    + blocks and fences
     sourceBindings      + the indent stage on ctrl+j
     clojureBindings     + the same eight, the fence question answered
+    jsonBindings        + the same, on JSON's reader
   inputBindings         one line, eight chords swallowed
 ```
 
@@ -163,6 +165,7 @@ as code, written down once here instead of once per app (the coordinator's
 ```js
 modeFor('notes.md')          // 'markdown'
 modeFor('src/core.clj')      // 'clojure'
+modeFor('package.json')      // 'json'     — also .jsonc
 modeFor('deploy.sh')         // 'source'   — also .py, Makefile, .zshrc, .gitignore, .env, ...
 modeFor('docs/photo.png')    // null       — no layout; do not mount this scheme
 ```
@@ -238,6 +241,38 @@ between them were one block.
 
 Nothing that *edits* structure is bound. `option+jkli` move; slurp, barf, drag
 and kill are not here, in a `.clj` any more than in a fence.
+
+### `'json'`: Clojure's keys, JSON's reader
+
+A `.json` or a `.jsonc`. The same twelve chords clojure mode overrides, to the
+same motions — one function builds both tables, once per reader — so the hands
+that know a `.clj` know this already. What makes that honest rather than
+approximate is how JSON is read: a value is a form, an object or an array is a
+list, and **the colon is whitespace**, beside the comma. A key and its value are
+then two forms side by side, which is exactly what they are in a Clojure map:
+
+```
+option+delete   "abc": "def"|          →  "abc": |
+  pressed again "abc": |               →  |
+option+l        {|"a": 1, "b": 2}      →  {"a"|: 1, "b": 2}
+  and again     {"a"|: 1, "b": 2}      →  {"a": 1|, "b": 2}
+ctrl+j          {"a": [1, 2|], "b": 3} →  {"a": [|1, 2], "b": 3}
+ctrl+l          {"a": [1, 2], |"b": 3} →  {"a": [1, 2], "b": 3|}
+```
+
+So a kill takes a value and leaves its key and colon standing for the next one
+to be typed, and `option+l` walks key, value, key, value.
+
+A separate mode and not a flag on clojure's, because the file is not Clojure: a
+`;` is not a comment in JSON, a `#` is not a prefix glued to the next form, a
+paren delimits nothing, and a backslash outside a string is not a character
+literal. Comments are JSONC's — `//` and `/* */` — which costs a strict file
+nothing, since outside a string a slash cannot appear in one, and is what a
+VSCode `settings.json` or a `tsconfig.json` needs to be read at all. `.json5`
+is not in: unquoted keys and single-quoted strings are a third reader.
+
+A ```` ```json ```` fence in markdown keeps the prose bindings, as every
+language but the two in the fence table does.
 
 The four vertical keys are **swallowed**, not left unbound, which is a choice
 worth knowing about. Bound to a no-op, `install` still preventDefaults them, so
@@ -337,7 +372,7 @@ import {install, bindings, modeFor, singleLine, oneLine,
 
 install(view, commands);            // the layout, onto a view you already made
 install(view, commands, {mode});    // ...in 'markdown' (default), 'text',
-                                    //    'source', 'clojure' or 'input'
+                                    //    'source', 'clojure', 'json' or 'input'
 modeFor(path);                      // which mode a file gets, by its name —
                                     //    or null: no layout for this file
 bindings(commands, {mode});         // the table itself, to read or extend
@@ -350,7 +385,7 @@ fromTextareas(document, cm);        // ...onto every textarea[data-editor]
 An unknown mode throws rather than falling back to the markdown layout — falling
 back would put block motions and fence scanning in a search box and look very
 nearly right. Markdown is the default because it is what every caller that passes
-no mode has always got, and because it is the one of the five most forgiving to
+no mode has always got, and because it is the one of the six most forgiving to
 be wrong about: markdown in a text file costs a fence scan that finds nothing,
 where text in a markdown file silently loses the block motions.
 
