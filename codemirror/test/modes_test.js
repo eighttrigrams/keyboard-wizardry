@@ -768,3 +768,33 @@ test('a JSONC comment is not a form, and a slash in a string is not a comment', 
   assert.strictEqual(runChord(json, 'KeyL ctrl', doc, doc.indexOf('"url"')).head,
                      doc.indexOf('}', doc.indexOf('"url"')), 'the // in the URL is inside a string');
 });
+
+test('inside a ```json block, markdown does what json mode does', () => {
+  // The same claim the ```clojure fence makes, for the third language: a fence
+  // is a file of that kind. Every offset of the body, every structural chord.
+  const body = '{"a": [1, 2, {"b": null}], "c": "d"}\n';
+  const pre = '# a note\n\n```json\n';
+  const fenced = pre + body + '```\n\nafter\n';
+  const shift = x => (x == null ? x : x - pre.length);
+  for (const chord of ['KeyJ alt', 'KeyL alt', 'KeyI alt', 'KeyK alt', 'KeyJ ctrl', 'KeyL ctrl',
+                       'KeyI alt+ctrl', 'KeyK alt+ctrl']) {
+    for (let pos = 0; pos < body.length; pos++) {
+      assert.strictEqual(shift(runChord(markdown, chord, fenced, pre.length + pos).head),
+                         runChord(json, chord, body, pos).head, `${chord} at ${pos}`);
+    }
+  }
+  // The case that asked for json mode, inside a fence.
+  const doc = 'see:\n\n```json\n"abc":"def"\n```\n';
+  assert.strictEqual(runKill(markdown, 'Backspace alt', doc, doc.indexOf('def') + 4).removed, '"def"');
+});
+
+test('a ```json block reads JSON, not Clojure', () => {
+  // The colon: whitespace to JSON's reader, a form of its own to Clojure's.
+  const pick = lang => {
+    const doc = '```' + lang + '\n{"a":"b"}\n```\n';
+    const from = doc.indexOf('"a"') + 3;
+    return runChord(markdown, 'KeyL alt', doc, from).head - from;
+  };
+  assert.strictEqual(pick('json'), ':"b"'.length, 'over the colon onto the value');
+  assert.strictEqual(pick('clojure'), 1, 'the colon alone, as Clojure reads it');
+});

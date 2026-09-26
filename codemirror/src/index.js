@@ -49,7 +49,7 @@ export {install, bindings,
         MARKDOWN, TEXT, SOURCE, SHELL, CLOJURE, JSON_MODE, INPUT, DOCUMENT} from './bindings.js';
 export {modeFor} from './file-types.js';
 export {singleLine, noNewlines, oneLine} from './single-line.js';
-export {fenceAt, clojureFenceAt, shellFenceAt} from './fences.js';
+export {fenceAt, clojureFenceAt, jsonFenceAt, formsFenceAt, shellFenceAt} from './fences.js';
 export {forwardSexp, backwardSexp, forwardDownSexp, forwardUpSexp,
         backwardUpSexp, backwardDownSexp, clojureSyntax, jsonSyntax} from './sexp.js';
 export {sentenceStart, sentenceEnd,

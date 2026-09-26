@@ -78,14 +78,36 @@ export function clojureFenceAt(text, pos) {
   return fence && LISP.has(fence.lang) ? fence : null;
 }
 
+// The languages whose blocks are JSON — the same motions mean something in them
+// too, on JSON's reader. jsonc beside json, since that reader knows its
+// comments; json5 is not, its unquoted keys and single quotes being a reader of
+// their own.
+const JSONISH = new Set(['json', 'jsonc']);
+
+export function jsonFenceAt(text, pos) {
+  const fence = fenceAt(text, pos);
+  return fence && JSONISH.has(fence.lang) ? fence : null;
+}
+
+// A fence of *forms*, and which reader reads it: the fence with `reader` set to
+// 'clojure' or 'json', or null. What the structural chords in markdown ask,
+// once per key — one scan of the document rather than one per language.
+export function formsFenceAt(text, pos) {
+  const fence = fenceAt(text, pos);
+  if (!fence) return null;
+  if (LISP.has(fence.lang)) return {...fence, reader: 'clojure'};
+  if (JSONISH.has(fence.lang)) return {...fence, reader: 'json'};
+  return null;
+}
+
 // The languages whose blocks are shell-like, so that ctrl+j and ctrl+l inside one
 // are the ends of the *line* rather than of the markdown block. The list mirrors
 // the file extensions that open in shell mode — .sh and its family, .conf, the
 // dot-rc files, the ignore files — because a fenced block and a file holding the
 // same text should not disagree about what a chord does.
 //
-// **Short on purpose.** The spec says Clojure and shell-like and no third, and a
-// fence language that is not in either set keeps the prose bindings. That is the
+// **Short on purpose.** The spec names Clojure, shell-like and JSON, and a
+// fence language that is in none of the three sets keeps the prose bindings. That is the
 // safe direction to be wrong in: the block motions in a code block are a nuisance
 // for one keypress, where line motions in prose would quietly lose the one thing
 // markdown mode is for.

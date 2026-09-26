@@ -49,9 +49,9 @@ nothing to open or move or indent one.
 
 | | markdown | text | source | clojure | json | input |
 |---|---|---|---|---|---|---|
-| `option+j` / `option+l` | word, or form inside a Clojure fence | word, plainly | word, plainly | form, always | value, always — a key is one too | word, plainly |
+| `option+j` / `option+l` | word, or form inside a Clojure or JSON fence | word, plainly | word, plainly | form, always | value, always — a key is one too | word, plainly |
 | `option+i` / `option+k` | line, or in and out of a form | line | line | in and out of a form | in and out of an object or array | swallowed |
-| `ctrl+j` / `ctrl+l` | block start / end; the form inside a Clojure fence, the line inside a shell-like one | line start / end, then the neighbouring line | `ctrl+j` stops at the indent first; `ctrl+l` as text | the two ends of the form the caret is in | the two ends of the object or array the caret is in | line start / end, with no neighbouring line to reach |
+| `ctrl+j` / `ctrl+l` | block start / end; the form inside a Clojure or JSON fence, the line inside a shell-like one | line start / end, then the neighbouring line | `ctrl+j` stops at the indent first; `ctrl+l` as text | the two ends of the form the caret is in | the two ends of the object or array the caret is in | line start / end, with no neighbouring line to reach |
 | `cmd+i` / `cmd+k` | up and down | up and down | up and down | up and down | up and down | swallowed |
 | lines, paging, scrolling | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 
@@ -75,14 +75,15 @@ with the indent as its first stop), and their shifted pair is the same motion
 handed to `selectTo` — one definition, so `shift+ctrl+j` cannot select somewhere
 `ctrl+j` never goes.
 
-### Two languages inside a fence, and no third
+### Three languages inside a fence, and no fourth
 
 A fenced block is a document of another kind inside this one, and a chord should
-mean there what it means in a file of that kind. Markdown mode knows two:
+mean there what it means in a file of that kind. Markdown mode knows three:
 
 | fence | what changes | why |
 |---|---|---|
 | ```` ```clojure ```` (also `clj`, `cljs`, `cljc`, `edn`) | `option+j/l/i/k` move by form, `ctrl+j` / `ctrl+l` are the ends of the form, `ctrl+option+i/k` and `option+delete` come alive | there is reader syntax to move over |
+| ```` ```json ```` (also `jsonc`) | the same as a Clojure fence, on JSON's reader — what json mode does in a `.json` | the colon is whitespace to that reader, so `"abc":"def"` is a key and a value, not three forms |
 | ```` ```sh ```` (also `bash`, `zsh`, `ksh`, `fish`, `shell`, `console`, `conf`, `env`, `gitignore`, `dockerignore`) | `ctrl+j` / `ctrl+l` are source mode's line motions, indent stage included | a code block has no blank line in it, so "the end of this block" is the far side of the whole listing |
 
 Everything else — ```` ```js ````, ```` ```python ````, an unlabelled fence —
@@ -90,7 +91,7 @@ keeps the prose bindings. That is the safe direction to be wrong in: block
 motions in a code block are a nuisance for one keypress, where line motions in
 prose would quietly lose the one thing markdown mode is for.
 
-Both are **confined to the block**, so neither can step out onto the closing
+All three are **confined to the block**, so none can step out onto the closing
 fence: `ctrl+j` at the top line of a `sh` block stays there rather than landing
 in the prose above it.
 
@@ -271,8 +272,10 @@ nothing, since outside a string a slash cannot appear in one, and is what a
 VSCode `settings.json` or a `tsconfig.json` needs to be read at all. `.json5`
 is not in: unquoted keys and single-quoted strings are a third reader.
 
-A ```` ```json ```` fence in markdown keeps the prose bindings, as every
-language but the two in the fence table does.
+And a ```` ```json ```` or ```` ```jsonc ```` fence in a markdown document is
+the same mode inside the block, exactly as a ```` ```clojure ```` fence is
+clojure mode: a test walks every offset of a JSON body and asserts that the
+file and the fence land in the same place, chord for chord.
 
 The four vertical keys are **swallowed**, not left unbound, which is a choice
 worth knowing about. Bound to a no-op, `install` still preventDefaults them, so
@@ -312,7 +315,8 @@ flattening, exported for sanitising a document before it exists.
 ## Structural editing, in a fenced block or a whole file
 
 Of *Structured LISP editing*, the six motions. In markdown mode they apply
-inside a fenced `clojure`, `clj`, `cljs`, `cljc` or `edn` block and nowhere else;
+inside a fenced `clojure`, `clj`, `cljs`, `cljc` or `edn` block — or, on JSON's
+reader, a `json` or `jsonc` one — and nowhere else;
 anywhere else in the prose the four option keys are the word and line motions
 they always were, and there is nothing to turn on. In `'clojure'` mode they apply
 to the whole document, which is the same six functions with the file for

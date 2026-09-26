@@ -6,7 +6,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert';
-import {fenceAt, clojureFenceAt, shellFenceAt} from '../src/fences.js';
+import {fenceAt, clojureFenceAt, jsonFenceAt, formsFenceAt, shellFenceAt} from '../src/fences.js';
 
 function unmark(marked) {
   const pos = marked.indexOf('|');
@@ -118,5 +118,32 @@ test('the two fence languages never claim the same block', () => {
   for (const lang of ['sh', 'clojure', 'edn', 'bash', 'js']) {
     const [text, pos] = unmark('```' + lang + '\n(a |b)\n```');
     assert.ok(!(shellFenceAt(text, pos) && clojureFenceAt(text, pos)), lang);
+  }
+});
+
+test('a json fence is the third language, read with JSON\'s reader', () => {
+  for (const lang of ['json', 'jsonc', 'JSON']) {
+    const [text, pos] = unmark('```' + lang + '\n{"a": |1}\n```');
+    assert.ok(jsonFenceAt(text, pos), lang + ' should count');
+    assert.strictEqual(formsFenceAt(text, pos).reader, 'json', lang);
+  }
+  for (const lang of ['json5', 'js', 'jsonl', 'clojure', '']) {
+    const [text, pos] = unmark('```' + lang + '\n{"a": |1}\n```');
+    assert.strictEqual(jsonFenceAt(text, pos), null, lang + ' should not count');
+  }
+});
+
+test('formsFenceAt is clojureFenceAt for a lisp fence, with the reader named', () => {
+  // The markdown chords ask formsFenceAt now; for a ```clojure block it must be
+  // the very fence clojureFenceAt finds, or clojure fences would have moved.
+  for (const lang of ['clojure', 'clj', 'cljs', 'cljc', 'edn']) {
+    const [text, pos] = unmark('x\n```' + lang + '\n(a |b)\n```\ny');
+    const {reader, ...fence} = formsFenceAt(text, pos);
+    assert.strictEqual(reader, 'clojure', lang);
+    assert.deepStrictEqual(fence, clojureFenceAt(text, pos), lang);
+  }
+  for (const lang of ['sh', 'js', 'python', '']) {
+    const [text, pos] = unmark('```' + lang + '\n(a |b)\n```');
+    assert.strictEqual(formsFenceAt(text, pos), null, lang);
   }
 });

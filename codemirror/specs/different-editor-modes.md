@@ -6,6 +6,7 @@ Currently the following modes are supported
     - has inline support for other languages inside fenced blocks
         - Clojure
         - Shell-like (behaviour see below) 
+        - JSON (behaves as in a JSON file, see below)
         - currently no support for any other languages embedded in markdown
     - ctrl + j and ctrl + l jump to beginnings and ends of blocks 
 2. Input fields 

@@ -14,7 +14,7 @@
 //
 //   'markdown'  the default, and what every consumer had before modes existed: a
 //               markdown document, with blocks to move between and Clojure
-//               fences to move inside. 50 chords — the 48 every document has,
+//               and JSON fences to move inside. 50 chords — the 48 every document has,
 //               and the two leftward structural ones, which only a document
 //               that can contain Clojure has anything to do with.
 //   'text'      a text file. The 48; nine of them do something
@@ -56,11 +56,11 @@
 //                          line operations, paging, scrolling, centring. This
 //                          *is* text mode, and the base the other two documents
 //                          are written as differences from.
-//       markdownBindings   ...+ blocks and fences: eight chords overridden. Two
-//                          languages are understood inside a fence, and only two:
-//                          Clojure, where the option four move by form, and
-//                          shell-like, where the ctrl pair goes back to being the
-//                          ends of the line.
+//       markdownBindings   ...+ blocks and fences: eight chords overridden. Three
+//                          languages are understood inside a fence, and only
+//                          three: Clojure and JSON, where the option four move by
+//                          form, and shell-like, where the ctrl pair goes back to
+//                          being the ends of the line.
 //       sourceBindings     ...+ the indent stage on ctrl+j, and nothing else yet.
 //       clojureBindings    ...+ the same eight markdown overrides, with the
 //                          fence question already answered. Markdown asks *am I
@@ -85,7 +85,7 @@
 import {sentenceStart, sentenceEnd,
         lineStartOrPrevEnd, lineEndOrNextStart,
         indentOrLineStartOrPrevEnd} from './motions.js';
-import {clojureFenceAt, shellFenceAt} from './fences.js';
+import {formsFenceAt, shellFenceAt} from './fences.js';
 import {forwardSexp, backwardSexp, forwardDownSexp, forwardUpSexp,
         backwardUpSexp, backwardDownSexp, formStart, formEnd,
         clojureSyntax, jsonSyntax} from './sexp.js';
@@ -185,17 +185,22 @@ export function deleteTo(fn) {
   };
 }
 
-// The same, fence-aware: a kill by form inside a ```clojure block, and the
-// fallback everywhere else. sexpAware() for deletions, and separate from it
-// because what it does with the answer is a change rather than a selection.
+// The reader each kind of fence of forms is read with — see formsFenceAt.
+const READERS = {clojure: clojureSyntax, json: jsonSyntax};
+
+// The same, fence-aware: a kill by form inside a ```clojure or ```json block,
+// and the fallback everywhere else. sexpAware() for deletions, and separate
+// from it because what it does with the answer is a change rather than a
+// selection.
 export function sexpAwareDelete(kill, fallback) {
   return function (view) {
     const sel = view.state.selection.main;
     if (sel.from !== sel.to) return removeBetween(view, sel.from, sel.to);
     const text = view.state.doc.toString();
-    const fence = clojureFenceAt(text, sel.head);
+    const fence = formsFenceAt(text, sel.head);
     if (!fence) return fallback(view);
-    return removeBetween(view, kill(text, sel.head, fence.from, fence.to), sel.head);
+    return removeBetween(view, kill(text, sel.head, fence.from, fence.to, READERS[fence.reader]),
+                         sel.head);
   };
 }
 
@@ -203,6 +208,9 @@ export function sexpAwareDelete(kill, fallback) {
 // block — which is what makes structural editing bindable on keys that are
 // already spoken for. Outside such a block the fallback runs and nothing has
 // changed; inside one, movement is by form and cannot leave the block.
+//
+// A ```json block is the same, on JSON's reader: a fence is a document of
+// another kind inside this one, and a .json has these motions too.
 //
 // The fallbacks handed in below are, deliberately, the very commands text mode
 // binds those keys to. So "markdown mode outside a fence" and "text mode" are
@@ -215,23 +223,24 @@ export function sexpAware(motion, fallback) {
   return function (view) {
     const text = view.state.doc.toString();
     const pos = view.state.selection.main.head;
-    const fence = clojureFenceAt(text, pos);
+    const fence = formsFenceAt(text, pos);
     if (!fence) return fallback(view);
-    const target = motion(text, pos, fence.from, fence.to);
+    const target = motion(text, pos, fence.from, fence.to, READERS[fence.reader]);
     view.dispatch({selection: {anchor: target, head: target}, scrollIntoView: true});
     return true;
   };
 }
 
-// The same for a ```clojure fence, which the ctrl pair now asks about first:
-// inside one, the ends of the form the caret is in, exactly as in a .clj. A
-// fence is a document of another kind inside this one, and the whole of what
-// the library claims about Clojure in markdown is that it behaves there as it
-// does in a file.
-export function inClojureFence(codeward, proseward) {
+// The same for a ```clojure or ```json fence, which the ctrl pair now asks
+// about first: inside one, the ends of the form the caret is in, exactly as in
+// a .clj or a .json. A fence is a document of another kind inside this one, and
+// the whole of what the library claims about Clojure and JSON in markdown is
+// that each behaves there as it does in a file.
+export function inFormsFence(codeward, proseward) {
   return function (text, pos) {
-    const fence = clojureFenceAt(text, pos);
-    return fence ? codeward(text, pos, fence.from, fence.to) : proseward(text, pos);
+    const fence = formsFenceAt(text, pos);
+    return fence ? codeward(text, pos, fence.from, fence.to, READERS[fence.reader])
+                 : proseward(text, pos);
   };
 }
 
@@ -329,12 +338,13 @@ const JSON_FILE = overTheFile(jsonSyntax);
 // mode's ctrl+j grew its indent stage, the fence had to grow it in the same
 // commit or the claim would have quietly become false.
 // Markdown's ctrl pair, which asks two questions before it is the block motion:
-// am I in a ```clojure fence — then the ends of the form, as a .clj gives them —
-// and am I in a shell-like one, then the ends of the line. Only outside both is
+// am I in a ```clojure or ```json fence — then the ends of the form, as a .clj
+// or a .json gives them — and am I in a shell-like one, then the ends of the
+// line. Only outside both is
 // it markdown's own block motion. The order is the specific before the general;
 // the two fences cannot both be true of one caret.
-const ctrlBack = inClojureFence(formStart, inShellFence(indentOrLineStartOrPrevEnd, sentenceStart));
-const ctrlForward = inClojureFence(formEnd, inShellFence(lineEndOrNextStart, sentenceEnd));
+const ctrlBack = inFormsFence(formStart, inShellFence(indentOrLineStartOrPrevEnd, sentenceStart));
+const ctrlForward = inFormsFence(formEnd, inShellFence(lineEndOrNextStart, sentenceEnd));
 
 const proseBack = motion(ctrlBack);
 const proseForward = motion(ctrlForward);
@@ -478,8 +488,9 @@ function multiLineBindings(commands) {
 // identity, to what a text file gets.
 export function markdownBindings(commands) {
   return Object.assign(multiLineBindings(commands), {
-    // The option four move by form inside a ```clojure block and by word or line
-    // everywhere else, which is exactly what they do in text mode.
+    // The option four move by form inside a ```clojure or ```json block, on
+    // that language's reader, and by word or line everywhere else, which is
+    // exactly what they do in text mode.
     'KeyJ alt': sexpAware(backwardSexp, commands.cursorGroupLeft),
     'KeyL alt': sexpAware(forwardSexp, commands.cursorGroupRight),
     'KeyI alt': sexpAware(forwardUpSexp, commands.cursorLineUp),
@@ -490,8 +501,8 @@ export function markdownBindings(commands) {
     // pair selects as far as they move.
     //
     // Except inside a fence, where they are what a file of that kind gives
-    // them: the ends of the *form* in a ```clojure block, the ends of the
-    // *line* in a shell-like one, both confined to the block. Same idea as the
+    // them: the ends of the *form* in a ```clojure or ```json block, the ends
+    // of the *line* in a shell-like one, all confined to the block. Same idea as the
     // option four one line up. The block motions are actively wrong in a code
     // block — no blank lines in it, so "the end of this block" is the far side
     // of the whole listing.
@@ -501,7 +512,7 @@ export function markdownBindings(commands) {
     'KeyL ctrl+shift': selectProseForward,
 
     // The leftward structural pair, which exists only where there is structure.
-    // Inside a ```clojure fence they are the motions; outside one there is
+    // Inside a ```clojure or ```json fence they are the motions; outside one there is
     // nothing for them to mean, so they are *swallowed* rather than left
     // unbound — the same choice DEAD_IN_ONE_LINE makes, and for the same
     // reason: a chord the scheme has given a meaning must not pick up a second
