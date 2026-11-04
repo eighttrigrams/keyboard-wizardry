@@ -18,6 +18,9 @@
 //   lineStartOrPrevEnd/...NextStart  the line motions text mode uses
 //   indentOrLineStartOrPrevEnd     source mode's ctrl+j — the indent, then the
 //                                  line start, then the end of the line above
+//   PASTE                          a table's entry for the browser's paste (cmd+v)
+//   linkOver(text, from, to, url)  the change a URL pasted over a selection makes,
+//                                  [selection](url), or null for a plain paste
 //   singleLine(cm)                 extensions making a document that stays one line
 //   oneLine(text)                  that same flattening, for a doc before it exists
 //   fromTextarea(ta, cm)           replace a form's <textarea> with an editor on it
@@ -46,7 +49,9 @@ export {install, bindings,
         clojureBindings, jsonBindings, inputBindings, documentBindings,
         chord, motion, selectTo, deleteTo, sexpAware, sexpAwareDelete,
         inShellFence, swallow,
-        MARKDOWN, TEXT, SOURCE, SHELL, CLOJURE, JSON_MODE, INPUT, DOCUMENT} from './bindings.js';
+        MARKDOWN, TEXT, SOURCE, SHELL, CLOJURE, JSON_MODE, INPUT, DOCUMENT,
+        PASTE} from './bindings.js';
+export {isUrl, linkOver} from './links.js';
 export {modeFor} from './file-types.js';
 export {singleLine, noNewlines, oneLine} from './single-line.js';
 export {fenceAt, clojureFenceAt, jsonFenceAt, formsFenceAt, shellFenceAt} from './fences.js';

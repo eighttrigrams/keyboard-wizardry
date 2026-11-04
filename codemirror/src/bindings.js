@@ -90,6 +90,7 @@ import {forwardSexp, backwardSexp, forwardDownSexp, forwardUpSexp,
         backwardUpSexp, backwardDownSexp, formStart, formEnd,
         clojureSyntax, jsonSyntax} from './sexp.js';
 import {copySelection, pasteAtSelection, cutSelection,
+        pasteLinkingSelection, linkSelection,
         newLineBelow, newLineAbove,
         scrollDown, scrollUp, cursorViewportUp, cursorViewportDown,
         centerCaret, centerLine} from './custom-commands.js';
@@ -121,6 +122,18 @@ export const SHELL = 'shell';
 // to the markdown layout, which is what it always was: markdown mode is not a
 // new behaviour, it is the old one with a name that says which of four it is.
 export const DOCUMENT = 'document';
+
+// What a paste does in this document, beyond inserting the text: a table's
+// entry for the browser's own paste (cmd+v), which arrives as a paste event and
+// not as a chord. install() listens for it only when a table has one, and only
+// markdown's does — a URL over selected prose becomes a link there (links.js),
+// and in a .clj or a search box it has no business doing so.
+//
+// A Symbol and not a string, so it is not a chord: Object.keys(table) is still
+// exactly the chords, which is what every count in the tests and every caller
+// deleting chords off the table by name expect. Symbol.for, so a second copy of
+// the library — blog's bundle beside an app's own — means the same key.
+export const PASTE = Symbol.for('@eighttrigrams/kw-codemirror/paste');
 
 // Keyed on e.code, never e.key: on macOS Option is a compose modifier, so
 // option+j arrives as e.key "∆". An e.key map would fail silently for
@@ -483,11 +496,17 @@ function multiLineBindings(commands) {
 // A markdown document: blocks to move between, fences to move inside. The
 // layout every consumer had before there were modes, and still the default.
 //
-// Eight chords, and no ninth. Everything else — up and down, the line
-// operations, paging, the clipboard — is inherited and therefore identical, by
-// identity, to what a text file gets.
+// The chords below, and no more. Everything else — up and down, the line
+// operations, paging, the rest of the clipboard — is inherited and therefore
+// identical, by identity, to what a text file gets.
 export function markdownBindings(commands) {
   return Object.assign(multiLineBindings(commands), {
+    // A URL pasted over selected prose makes it a link, [text](url), outside a
+    // fence; anything else pastes as it does everywhere. option+v here, and the
+    // browser's cmd+v through PASTE, so the two pastes cannot disagree.
+    'KeyV alt': pasteLinkingSelection,
+    [PASTE]: linkSelection,
+
     // The option four move by form inside a ```clojure or ```json block, on
     // that language's reader, and by word or line everywhere else, which is
     // exactly what they do in text mode.
@@ -745,7 +764,20 @@ export function install(view, commands, options) {
     command(view);
   };
   view.dom.addEventListener('keydown', onKeydown, true);
+  // The browser's paste, for a table that says what a paste does (PASTE). Also
+  // capture phase on the editor element, so it is answered before CodeMirror's
+  // own handler on the content inserts the text — and stopped only when it was
+  // answered, so every other paste is CodeMirror's exactly as before.
+  const pasted = table[PASTE];
+  const onPaste = function (e) {
+    const text = e.clipboardData && e.clipboardData.getData('text/plain');
+    if (!text || !pasted(view, text)) return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  if (pasted) view.dom.addEventListener('paste', onPaste, true);
   return function uninstall() {
     view.dom.removeEventListener('keydown', onKeydown, true);
+    if (pasted) view.dom.removeEventListener('paste', onPaste, true);
   };
 }

@@ -128,10 +128,17 @@ test('char motion, deleting, clipboard and undo are identical to document mode',
                   'KeyJ alt+shift', 'KeyL alt+shift',
                   'Equal alt', 'Equal meta', 'Equal ctrl', 'Equal ctrl+meta',
                   'KeyA alt', 'Backquote alt', 'Backquote shift',
-                  'KeyC alt', 'KeyV alt', 'KeyX alt'];
+                  'KeyC alt', 'KeyX alt'];
   for (const chord of SHARED) {
     assert.strictEqual(input[chord], document_[chord], chord + ' differs between the modes');
   }
+});
+
+test('option+v is the plain paste in a field: only markdown makes links', () => {
+  // The one clipboard chord not in SHARED. A URL over selected prose becomes
+  // [text](url) in a markdown document (links.js); a field is not one.
+  assert.strictEqual(input['KeyV alt'], text['KeyV alt']);
+  assert.notStrictEqual(input['KeyV alt'], document_['KeyV alt']);
 });
 
 test('delete-line survives, as "clear the field"', () => {

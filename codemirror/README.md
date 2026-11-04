@@ -54,9 +54,11 @@ nothing to open or move or indent one.
 | `ctrl+j` / `ctrl+l` | block start / end; the form inside a Clojure or JSON fence, the line inside a shell-like one | line start / end, then the neighbouring line | `ctrl+j` stops at the indent first; `ctrl+l` as text | the two ends of the form the caret is in | the two ends of the object or array the caret is in | line start / end, with no neighbouring line to reach |
 | `cmd+i` / `cmd+k` | up and down | up and down | up and down | up and down | up and down | swallowed |
 | lines, paging, scrolling | ✓ | ✓ | ✓ | ✓ | ✓ | — |
+| a URL pasted over a selection | a link, outside a fence | plain paste | plain paste | plain paste | plain paste | plain paste |
 
-Eight chords separate markdown from text, and the other thirty-nine are the same
-command in both — by identity, and a test says so chord by chord. `ctrl+j` and
+Eight chords separate markdown from text, plus option+v, whose paste makes links
+(see *Pasting a URL over a selection*). The rest are the same command in both,
+by identity, and a test says so chord by chord. `ctrl+j` and
 `ctrl+l` are not a second meaning: markdown's block start and end already *are*
 line start and end in a document whose blocks are one line, so a text file gets
 the same destination without dragging markdown's definition of a block into a
@@ -367,6 +369,29 @@ at all and what the spec calls "delete last token".
 Of the rest of *Structured LISP editing*, `ctrl+cmd+j` / `ctrl+cmd+l` (drag a
 form) and `option+´` (kill rightward) are not bound, and nothing else that edits
 structure — slurp, barf — is here yet.
+
+## Pasting a URL over a selection makes a link
+
+In a markdown document, select some words and paste a URL: the words become
+`[the words](https://…)`, with the caret after the closing paren. Both pastes
+do it, option+v (the scheme's own) and cmd+v (the browser's), and one undo
+takes it back.
+
+Anything that is not exactly that is an ordinary paste. That covers no
+selection, a clipboard holding anything but one whole URL (any `scheme://`, or
+`mailto:`), a selection that is itself a URL (which gets replaced), a selection
+running over a line break, and a selection inside a fenced block, which is code.
+Whitespace at the edges of the selection stays outside the brackets. The rule
+is `linkOver` in `links.js`, a pure function with a table of tests.
+
+Only markdown mode does it. A `.clj`, a `.txt` and a search box paste plainly.
+cmd+v never arrives as a chord: it is a paste event. So the markdown table
+carries one entry that is not a chord, keyed by the `PASTE` symbol, and
+`install` listens for paste events only on a table that has it. That listener
+runs in the capture phase, ahead of CodeMirror's own, and stops the event only
+when it made a link. Because the key is a Symbol, `Object.keys(table)` is still
+exactly the chords. An app that builds its table from `bindings()` and deletes a
+chord or two keeps the paste with no change of its own.
 
 ## What it gives you
 

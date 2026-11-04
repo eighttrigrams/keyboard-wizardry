@@ -12,6 +12,8 @@
 // worth of scrolling is a number rather than a measurement here too, as it was
 // there.
 
+import {linkOver} from './links.js';
+
 // ---- the commands CodeMirror does not come with -----------------------------
 
 // Clipboard by hand, through navigator.clipboard, because these chords are
@@ -23,11 +25,47 @@ export function copySelection(view) {
 }
 
 export function pasteAtSelection(view) {
+  navigator.clipboard.readText().then(text => insertAtSelection(view, text));
+}
+
+function insertAtSelection(view, text) {
+  const selection = view.state.selection.main;
+  view.dispatch(view.state.update({
+    changes: {from: selection.from, to: selection.to, insert: text}
+  }));
+}
+
+// A URL pasted over selected prose: the selection becomes [it](url), with the
+// caret after the closing paren — where an ordinary paste would leave it. When
+// to, and when not to, is links.js. Answers whether it did, so the caller knows
+// whether the paste is still to be done.
+//
+// Two callers, one for each way to paste. pasteLinkingSelection below is
+// option+v. The browser's own cmd+v never reaches the keyboard table — it
+// arrives as a paste event, which install() hands here through the table's
+// PASTE entry (see bindings.js) before CodeMirror's own handler can insert the
+// text.
+export function linkSelection(view, text) {
+  const state = view.state;
+  if (state.readOnly) return false;
+  if (state.selection.ranges && state.selection.ranges.length > 1) return false;
+  const {from, to} = state.selection.main;
+  const change = linkOver(state.doc.toString(), from, to, text);
+  if (!change) return false;
+  view.dispatch(state.update({
+    changes: change,
+    selection: {anchor: from + change.insert.length},
+    scrollIntoView: true,
+    userEvent: 'input.paste'
+  }));
+  return true;
+}
+
+// option+v in a markdown document: pasteAtSelection, unless the paste is a URL
+// over a selection, which links it instead.
+export function pasteLinkingSelection(view) {
   navigator.clipboard.readText().then(text => {
-    const selection = view.state.selection.main;
-    view.dispatch(view.state.update({
-      changes: {from: selection.from, to: selection.to, insert: text}
-    }));
+    if (!linkSelection(view, text)) insertAtSelection(view, text);
   });
 }
 

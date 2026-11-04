@@ -195,3 +195,77 @@ test('outside the block the same keys are word motions again', async ({page}) =>
   const {before} = await charsAround(page);
   expect(before.endsWith('Out')).toBe(true);
 });
+
+// A URL pasted over selected prose becomes a link to it. The unit tests cover
+// the rule; this covers what they cannot: that the browser's own paste reaches
+// install()'s listener ahead of CodeMirror's handler, so the text is linked and
+// not also pasted, and that option+v gets there through the real clipboard.
+
+async function selectWords(page, words) {
+  await page.evaluate(words => {
+    const view = window.ijkl.view;
+    const from = view.state.doc.toString().indexOf(words);
+    view.dispatch({selection: {anchor: from, head: from + words.length}});
+    view.focus();
+  }, words);
+}
+
+async function lineWith(page, words) {
+  return await page.evaluate(words => {
+    const doc = window.ijkl.view.state.doc;
+    for (let i = 1; i <= doc.lines; i++) {
+      if (doc.line(i).text.includes(words)) return doc.line(i).text;
+    }
+    return null;
+  }, words);
+}
+
+// What cmd+v sends: a paste event with the clipboard's text on it. Synthesised
+// rather than pressed, because a headless browser's cmd+v has no system
+// clipboard behind it to read.
+async function pasteEvent(page, text) {
+  await page.evaluate(text => {
+    const data = new DataTransfer();
+    data.setData('text/plain', text);
+    window.ijkl.view.contentDOM.dispatchEvent(
+      new ClipboardEvent('paste', {clipboardData: data, bubbles: true, cancelable: true}));
+  }, text);
+}
+
+test('cmd+v of a URL over selected prose makes it a link, once', async ({page}) => {
+  await selectWords(page, 'a run of lines');
+  await pasteEvent(page, 'https://example.com/run\n');
+  expect(await lineWith(page, 'example.com')).toBe(
+    'A block is [a run of lines](https://example.com/run) with a blank line either side. ctrl+l from anywhere');
+  const beforeCaret = await page.evaluate(() => {
+    const view = window.ijkl.view;
+    const head = view.state.selection.main.head;
+    return view.state.doc.sliceString(head - 1, head);
+  });
+  expect(beforeCaret).toBe(')');
+  // One undo takes the whole link back, and the words are as they were.
+  await page.keyboard.press('Alt+Backquote');
+  expect(await lineWith(page, 'example.com')).toBeNull();
+  expect(await lineWith(page, 'A block is a run of lines with')).not.toBeNull();
+});
+
+test('cmd+v of anything else is CodeMirror\'s ordinary paste', async ({page}) => {
+  await selectWords(page, 'a run of lines');
+  await pasteEvent(page, 'a sequence of lines');
+  expect(await lineWith(page, 'A block is a sequence of lines with')).not.toBeNull();
+});
+
+test('option+v of a URL over selected prose makes it a link too', async ({page, context}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.evaluate(() => navigator.clipboard.writeText('https://example.com/opt'));
+  await selectWords(page, 'a run of lines');
+  await page.keyboard.press('Alt+KeyV');
+  await expect.poll(() => lineWith(page, 'example.com/opt'))
+    .toContain('[a run of lines](https://example.com/opt)');
+});
+
+test('inside the ```clojure block a pasted URL is an ordinary paste', async ({page}) => {
+  await selectWords(page, 'greeting (str');
+  await pasteEvent(page, 'https://example.com/code');
+  expect(await lineWith(page, 'example.com/code')).toContain('(let [https://example.com/code "hello, "');
+});

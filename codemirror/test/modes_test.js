@@ -44,19 +44,31 @@ const input = bindings(cmds, {mode: INPUT});
 
 // Enough of an EditorView for a command to run against: markdown's option four
 // are fence-aware, so they read the document and either delegate or dispatch,
-// and the two viewport chords nudge a scroller.
-function fakeView(doc, pos) {
+// and the two viewport chords nudge a scroller. An anchor apart from pos is a
+// selection, which is what tells markdown's paste from a text file's.
+function fakeView(doc, pos, anchor = pos) {
   const dispatched = [];
+  const from = Math.min(pos, anchor), to = Math.max(pos, anchor);
   return {
     dispatched,
     scrollDOM: {scrollTop: 0, clientHeight: 0},
     state: {
       doc: {toString: () => doc, length: doc.length},
-      selection: {main: {head: pos, anchor: pos, from: pos, to: pos}}
+      selection: {main: {head: pos, anchor, from, to}, ranges: [{from, to}]},
+      update: spec => spec
     },
     dispatch: spec => dispatched.push(spec)
   };
 }
+
+// The clipboard, holding a URL, and answering at once rather than on a later
+// tick — a thenable that calls straight back — so a paste dispatches inside the
+// command and outcome() below sees what it did.
+Object.defineProperty(globalThis.navigator, 'clipboard', {
+  configurable: true,
+  value: {readText: () => ({then: f => f('https://example.com')}),
+          writeText: () => {}}
+});
 
 function runChord(table, chord, doc, pos) {
   called.length = 0;
@@ -76,17 +88,19 @@ function runChord(table, chord, doc, pos) {
 // So: identity where identity exists, and where it does not, behaviour — run
 // both on the same fixtures and compare everything that came out. The fixtures
 // are a line of prose, a ```clojure block — the one document that can tell
-// markdown mode's four apart from text mode's — and an indented line of code,
-// the one that can tell source mode's ctrl+j apart from text mode's.
+// markdown mode's four apart from text mode's — an indented line of code, the
+// one that can tell source mode's ctrl+j apart from text mode's, and a word
+// selected in prose, the one a pasted URL makes a link of in markdown alone.
 const FENCED = '```clojure\n(a b)\n```\n';
 const INDENTED = 'if x:\n  doit\ndone';
 const FIXTURES = [['just some prose here', 5],
                   [FENCED, FENCED.indexOf('a') + 1],
-                  [INDENTED, INDENTED.indexOf('doit') + 2]];
+                  [INDENTED, INDENTED.indexOf('doit') + 2],
+                  ['just some prose here', 9, 5]];
 
-function outcome(command, doc, pos) {
+function outcome(command, doc, pos, anchor) {
   called.length = 0;
-  const view = fakeView(doc, pos);
+  const view = fakeView(doc, pos, anchor);
   try { command(view); } catch (e) { return {threw: String(e && e.message)}; }
   return {delegated: [...called],
           selection: view.dispatched.map(spec => spec.selection),
@@ -95,9 +109,9 @@ function outcome(command, doc, pos) {
 
 function sameCommand(a, b) {
   if (a === b) return true;
-  return FIXTURES.every(([doc, pos]) => {
+  return FIXTURES.every(([doc, pos, anchor]) => {
     try {
-      assert.deepStrictEqual(outcome(a, doc, pos), outcome(b, doc, pos));
+      assert.deepStrictEqual(outcome(a, doc, pos, anchor), outcome(b, doc, pos, anchor));
       return true;
     } catch (_) { return false; }
   });
@@ -122,6 +136,11 @@ const MARKDOWN_ONLY = [
 // one. Every other chord is in every document mode; these are in the two that
 // can hold Clojure, which is what makes them the exception worth naming.
 const STRUCTURAL = ['KeyI alt+ctrl', 'KeyK alt+ctrl'];
+
+// And the one that is about prose rather than structure: option+v, which pastes
+// a URL over a selection as a link in markdown and plainly everywhere else. Not
+// in MARKDOWN_ONLY, because a .clj shares that list and pastes plainly.
+const PROSE_ONLY = ['KeyV alt'];
 
 test('the mode constants are what the strings say', () => {
   assert.strictEqual(MARKDOWN, 'markdown');
@@ -166,9 +185,9 @@ test('a text file has every chord a markdown one has, bar the structural pair', 
   assert.strictEqual(Object.keys(text).length, 48);
 });
 
-test('and 39 of those 48 are the very same command', () => {
+test('and 37 of those 48 are the very same command', () => {
   const differ = Object.keys(text).filter(c => !sameCommand(markdown[c], text[c]));
-  assert.deepStrictEqual(differ.sort(), [...MARKDOWN_ONLY].sort());
+  assert.deepStrictEqual(differ.sort(), [...MARKDOWN_ONLY, ...PROSE_ONLY].sort());
 });
 
 test('what a text file loses is blocks and fences, and nothing else', () => {
@@ -301,7 +320,7 @@ test('everything above the line is inherited, so it is identical in both', () =>
                      'KeyI alt+meta', 'KeyK alt+meta',
                      'Semicolon meta', 'Semicolon ctrl+meta',
                      'KeyI meta', 'KeyK meta', 'KeyI meta+shift', 'KeyK meta+shift',
-                     'KeyC alt', 'KeyV alt', 'KeyX alt', 'KeyA alt', 'Backquote alt'];
+                     'KeyC alt', 'KeyX alt', 'KeyA alt', 'Backquote alt'];
   for (const chord of INHERITED) assertSameCommand(text[chord], markdown[chord], chord);
 });
 
